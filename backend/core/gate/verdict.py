@@ -21,7 +21,11 @@ THRESHOLDS = {
     # |offset| ≤ 340 ms, |drift| ≤ 240 ms, on_speech ≥ 0.83, speech_covered ≥ 0.98, within_cps ≥ 0.97.
     "max_offset_ms": 500,        # |shift| a viewer starts to notice
     "max_drift_ms": 500,         # change of offset between the two halves; S05E21 measures -590 (ffsubsync: -670)
-    "min_on_speech": 0.75,       # share of dialogue-cue time on detected speech; the spec's 0.85 rejected 3-5 good tracks
+    # Share of dialogue-cue time within 1 s of detected speech (sync.COVER_PAD_MS). Frame-exact with 0.75 (set on Ghosts,
+    # a fast sitcom) rejected every in-sync track of From S04, a slow show: 0.40-0.62 exact, 0.60-0.89 padded on its 10
+    # episodes (offset ≤ 340 ms, 2026-12-22). A shift is the offset check's job (+3 s / -5 s copies read 0.55-0.67 here);
+    # this floor catches a track that sits mostly where nobody speaks.
+    "min_on_speech": 0.55,
     "min_speech_covered": 0.90,  # share of speech time with a cue within 1 s; a 60 % truncation gives ~0.6
     # Broadcast captions are near-verbatim: on the 17 Ghosts S05 tracks the median is 16-18 cps but the 95th
     # percentile is 25-32 cps (measured 2026-11-19), so the spec's « 20 cps » would reject every human track. 35 cps

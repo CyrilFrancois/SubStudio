@@ -45,7 +45,7 @@ class SyncMeasure:
                               # MIN_HALF_SPEECH_SPANS speech spans: not measurable, which is not « 0 »
     peak_ratio: Optional[float]  # correlation at the best offset / at zero: how clearly the best one wins (None with
                                  # the offset)
-    on_speech: float          # share of dialogue-cue time that lies on detected speech (0-1)
+    on_speech: float          # share of dialogue-cue time within COVER_PAD_MS of detected speech (0-1)
     speech_covered: float     # share of speech time that has a cue within COVER_PAD_MS (0-1)
     dialogue_cues: int
 
@@ -108,7 +108,10 @@ def measure_sync(cues: Sequence[Cue], speech: Sequence[Span], duration_ms: Optio
 
     speech_sig = _signal(speech, n)
     cue_sig = _signal([(c.start_ms, c.end_ms) for c in talk], n)
-    on_speech = float((cue_sig * speech_sig).sum() / cue_sig.sum())
+    # A caption stays up after the voice stops, and slow dialogue leaves long gaps the VAD calls silence: frame-exact
+    # overlap read 44-55 % on in-sync human tracks of From S04 (offset ≤ 0.2 s, 2026-12-22), and even Whisper's own
+    # transcript of that audio read 52 %. Same tolerance as coverage, both ways.
+    on_speech = float((cue_sig * _signal(speech, n, COVER_PAD_MS)).sum() / cue_sig.sum())
     padded = _signal([(c.start_ms, c.end_ms) for c in talk], n, COVER_PAD_MS)
     covered = float((padded * speech_sig).sum() / speech_sig.sum())
     return SyncMeasure(offset, drift, ratio, round(on_speech, 3), round(covered, 3), len(talk))

@@ -52,6 +52,24 @@ def test_sound_descriptions_are_not_expected_on_speech():
     assert measure_sync(mixed, speech).on_speech == measure_sync(cues, speech).on_speech
 
 
+def test_slow_dialogue_with_lingering_captions_passes():
+    # From S04 (2026-12-22): sparse speech, each caption held about a second after the voice; frame-exact overlap read
+    # 40-62 % on in-sync human tracks and the gate rejected all of them.
+    cues, speech = _episode()
+    short = [(a, a + max(400, (b - a) // 2)) for a, b in speech]  # the VAD hears half of each line
+    lingering = [replace(c, end_ms=min(c.end_ms + 900, (nxt.start_ms - 100) if nxt else c.end_ms + 900))
+                 for c, nxt in zip(cues, cues[1:] + [None])]
+    v = evaluate(lingering, short, "eng", "eng")
+    assert v.passed, v.reason
+
+
+def test_captions_where_nobody_speaks_fail_on_speech():
+    speech = [(t, t + 2_000) for t in range(5_000, 1_200_000, 20_000)]
+    cues = [Cue(i + 1, a + 8_000, a + 11_000, LINES[i % len(LINES)]) for i, (a, _) in enumerate(speech)]
+    from core.gate import THRESHOLDS
+    assert measure_sync(cues, speech).on_speech < THRESHOLDS["min_on_speech"]
+
+
 @pytest.mark.parametrize("name", ["shift+3s", "shift-1.5s", "framerate-25/23.976", "truncated-60%",
                                   "labelled-french", "english-for-french", "mojibake", "durations-halved"])
 def test_each_seeded_fault_is_rejected_for_its_own_reason(name):

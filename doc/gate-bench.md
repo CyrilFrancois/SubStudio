@@ -45,7 +45,7 @@ spans): same verdicts, 17 / 17 and 128 / 128; numbers below are from that run, `
 |---|---|---|---|
 | \|offset\| | ≤ 500 ms | ≤ 340 ms | where a viewer starts to notice |
 | \|drift\| (second half − first) | ≤ 500 ms | ≤ 240 ms | S05E21: 590 ms (ffsubsync, by thirds: 670 ms); frame-rate faults: tens of seconds |
-| dialogue-cue time on speech | ≥ 75 % | 83.5–92 % | the spec's guessed 85 % rejected 3 good tracks (5 on 1.0.3) |
+| dialogue-cue time within 1 s of speech | ≥ 55 % | Ghosts S05 98–99 %; From S04 60–89 % | frame-exact with ≥ 75 % (83.5–92 % on Ghosts) rejected all 10 in-sync From S04 tracks (40–62 %, slow dialogue, captions held after the voice; 2026-12-22). Padded like coverage; a shift is left to the offset check (shifted From copies read 55–67 %) |
 | speech covered (cue within 1 s) | ≥ 90 % | 98.2–100 % | a 60 % truncation gives ~60 % |
 | cues ≤ 35 cps | ≥ 95 % | 97.4–99.8 % | human captions: median 16–18 cps, 95th percentile 25–32: the guessed « 20 cps » rejected all 17 |
 | lines > 47 chars | ≤ 5 % | 0 % | |
