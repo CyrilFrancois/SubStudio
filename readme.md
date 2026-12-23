@@ -25,7 +25,7 @@ It takes the first rung that gives a subtitle (the full process: [doc/user-proce
 |---|---|---|
 | 1 | The file already carries a subtitle in that language that **passes the quality gate** | It is kept. A file already complete stays unchanged: same bytes, same name. Subtitles not made by SubStudio count too (Settings « count existing », on by default). |
 | 2 | Nothing usable in the file | A human subtitle is **downloaded** from free providers, **re-timed to the audio** (`ffsubsync`), then checked by the gate. |
-| 3 | A human subtitle exists in another language | It is **translated** on your computer (TranslateGemma 4B), then checked by the gate. |
+| 3 | A human subtitle exists in another language | It is **translated** on your computer (TranslateGemma 4B), then checked by the gate. A line too fast to read first gets the pause after it; if it is still too fast, the model rewrites it shorter, within the characters its screen time allows (a reply over that, or cut short, is refused). |
 | 4 | No subtitle anywhere | The speech is **transcribed** (Whisper turbo, locally), then translated into the other languages. |
 
 The **quality gate** checks every subtitle before it counts: in sync with the speech, covering it, in the right

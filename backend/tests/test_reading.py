@@ -98,3 +98,34 @@ def test_a_same_language_human_source_reaches_the_gate_untouched():
     human = Source(cues=fast, rung=Rung.EXISTING, language="en", context=TranslationContext())
     assert asyncio.run(ladder._produce(run.cells["en"], human, None))
     assert run.cells["en"].origin.kind() == "kept" and [c.end_ms for c in seen[0]] == [c.end_ms for c in fast]
+
+
+def test_shorten_fast_rewrites_only_lines_still_too_fast_within_their_budget():
+    from core.subtitles import shorten_fast
+    cues = [Cue(1, 0, 1000, "Oui."), Cue(2, 2000, 3000, "Je ne sais vraiment pas ce que tu veux dire par là.")]
+    asked = []
+
+    def short(src, text, budget):
+        asked.append((src, text, budget))
+        return "Je ne vois pas."
+    out, n = shorten_fast(cues, {1: "Yes.", 2: "I don't know what you mean."}, short, CPS, 47)
+    assert n == 1 and asked == [("I don't know what you mean.", cues[1].text, 35)]   # 35 cps x 1.0 s
+    assert out[0] is cues[0] and out[1].text == "Je ne vois pas."
+    assert [(c.id, c.start_ms, c.end_ms) for c in out] == [(c.id, c.start_ms, c.end_ms) for c in cues]
+
+
+def test_shorten_fast_refuses_over_budget_truncated_or_new_ellipsis():
+    from core.subtitles import shorten_fast
+    long = "Vous venez de dire que Trevor était irrésistible, vous savez."
+    cue = [Cue(1, 0, 1000, long)]
+    for reply in ["x" * 36, "Vous venez de dire que Trevor...", "Vous venez de dire", "Trevor est beau…", ""]:
+        out, n = shorten_fast(cue, {1: "You just said Trevor looked hot."}, lambda s, t, b: reply, CPS, 47)
+        assert n == 0 and out[0].text == long, reply
+
+
+def test_shorten_fast_keeps_one_line_per_speaker():
+    from core.subtitles import shorten_fast
+    cue = [Cue(1, 0, 1000, "- Vous venez de dire qu'il était irrésistible.\n- Vous l'aimez.")]
+    out, n = shorten_fast(cue, {1: "- You said he was hot. - You love him."},
+                          lambda s, t, b: "- Il est beau.\n- Vous l'aimez.", CPS, 47)
+    assert n == 1 and out[0].text == "- Il est beau.\n- Vous l'aimez."

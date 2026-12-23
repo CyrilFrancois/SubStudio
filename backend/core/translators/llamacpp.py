@@ -35,6 +35,7 @@ _LINE = re.compile(r"^\s*\[?(\d+)\]?(?:\s*(?:[|:.)\]/–—]|->)\s*|\s+(?=[^\W\d
 # with the cue's number and then punctuation (« 272\xa0? Une chambre ») is a wrong answer, never a translation.
 _ONE_ID = r"^\s*\[?{id}\]?\s*(?:[|:.)\]/]|->)\s*"
 _ONE_BAD = r"^\s*{id}\s*[^\w\s«\"“'¿¡-]"
+_NAMES = {"fr": "French", "en": "English", "es": "Spanish", "de": "German", "it": "Italian", "pt": "Portuguese"}
 _DASH = re.compile(r"^\s*[-–—]\s*")
 _SPEAKER_SPLIT = re.compile(r"\s+[-–—]\s+")
 
@@ -74,6 +75,25 @@ class LlamaCppTranslator:
     def unload(self) -> None:
         """Free the model's RAM before the next video's transcription (one heavy model at a time, D-0001)."""
         self.server.stop()
+
+    def shorten(self, source: str, text: str, budget: int, target: str, source_lang: str) -> str:
+        """`text` (a `target` subtitle translated from `source`, in `source_lang`) rewritten in at most `budget`
+        characters; the caller (subtitles.shorten_fast) refuses a reply over budget or cut short. A plain instruction,
+        not the translation template: that template only translates. Wording measured on Ghosts S01, English to
+        French, 2026-12-22 (reading.py); other pairs use the same words, untested, and the gate judges them."""
+        url = self.server.ensure_running()
+        tgt, src = _NAMES.get(target, target), _NAMES.get(source_lang, source_lang)
+        address = " keep « tu » or « vous » exactly as in the French;" if target == "fr" else \
+            " keep the same form of address;"
+        prompt = (f"<start_of_turn>user\nYou write {tgt} subtitles. Rewrite this {tgt} subtitle so it has at most "
+                  f"{budget} characters, spaces included. Keep the meaning of the {src} line;{address} drop filler "
+                  f"words, repetitions and interjections first. Reply with the {tgt} subtitle only, on one line.\n\n"
+                  f"{src}: {source}\n{tgt}: {text}<end_of_turn>\n<start_of_turn>model\n")
+        r = self.http.post(f"{url}/completion", json={"prompt": prompt, "temperature": 0, "n_predict": 96})
+        if r.status_code != 200:
+            raise RuntimeError(f"llama-server HTTP {r.status_code}: {r.text[:300]}")
+        lines = [l.strip() for l in r.json().get("content", "").splitlines() if l.strip()]
+        return _restore_dialogue(lines[0], _dialogue_lines(text.replace(" - ", "\n- "))) if lines else ""
 
     def translate(self, cues: List[CueText], target: str, context: TranslationContext) -> List[CueText]:
         source = context.source_lang

@@ -23,7 +23,7 @@ from .acquire.types import ExistingSub, Rung
 from .cells import CellState, Origin, Source, VideoRun, produce_cell
 from .gate import THRESHOLDS
 from .jobs import JobAborted
-from .subtitles import Cue, TranslationContext, Translator, detect_language, ease_reading, load_file, wrap_lines
+from .subtitles import Cue, TranslationContext, Translator, detect_language, ease_reading, load_file, shorten_fast, wrap_lines
 
 logger = logging.getLogger("SubStudio.Ladder")
 
@@ -274,6 +274,23 @@ class Ladder:
             cell.cues = ease_reading(cell.cues, THRESHOLDS["max_cps"],
                                      audio_end_ms=self.run.speech[1] if self.run.speech else None)
         translated = source.language != cell.language
+        shorten = getattr(self.deps.translator, "shorten", None)
+        if translated and shorten is not None:
+            # A line still too fast after the pause: rewritten within its character budget by the translator,
+            # refused by computation when over budget or cut short (core/subtitles/reading.shorten_fast).
+            def ask(src: str, text: str, budget: int) -> str:
+                self.deps.check_abort()
+                try:
+                    return shorten(src, text, budget, cell.language, source.language)
+                except JobAborted:
+                    raise
+                except Exception as e:  # the line stays as it was and the gate judges it: never the video's failure
+                    logger.error(f"{cell.language}: shortening a too-fast line failed: {str(e)[:200]}")
+                    return ""
+            cell.cues, n = await asyncio.to_thread(shorten_fast, cell.cues, {c.id: c.text for c in source.cues}, ask,
+                                                   THRESHOLDS["max_cps"], THRESHOLDS["max_line_chars"])
+            if n:
+                self._note(cell.language, f"translate: {n} line(s) too fast to read were shortened")
         # A transcript's times come from this very audio, and a translation keeps its source's times by id: so for an
         # ASR source, a sync the gate cannot measure (a short clip) is not a fault; for a human track it is.
         why = await self._verdict(cell.cues, cell.language, source=source.cues if translated else None,

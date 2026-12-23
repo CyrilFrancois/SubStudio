@@ -1,4 +1,4 @@
-# reading.py — ease_reading: gives a too-fast cue more time on screen by extending its end into the silence before the next cue; never moves a start, never merges. Exports: ease_reading, MIN_GAP_MS, MAX_CUE_MS.
+# reading.py — ease_reading: gives a too-fast cue more time on screen by extending its end into the silence before the next cue; never moves a start, never merges; shorten_fast: rewrites a translated line still too fast within its character budget. Exports: ease_reading, shorten_fast, MIN_GAP_MS, MAX_CUE_MS.
 """Why (S05E12, 2026-11-19): French is about 20 % longer than English, but a translation keeps its source's times by
 id, and a transcript's times are Whisper's, tight to the speech. 9 % of the French lines were over the gate's 35
 characters a second, so the language failed although every line was right. Captioning practice gives such a line
@@ -15,9 +15,9 @@ speech unchanged (0.931). Merging two cues would also work but breaks the 1:1 id
 """
 
 from dataclasses import replace
-from typing import List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
-from .cues import Cue
+from .cues import Cue, wrap_lines
 
 MIN_GAP_MS = 80        # two cues never touch: the eye sees the line change (common subtitling guides: 2-3 frames)
 MAX_CUE_MS = 7000      # a line never stays longer than this (common subtitling guides: 6-7 s)
@@ -45,3 +45,43 @@ def ease_reading(cues: List[Cue], max_cps: float, audio_end_ms: Optional[int] = 
         end = max(c.end_ms, min(c.start_ms + need_ms, limit))   # later or unchanged, never earlier
         out.append(c if end == c.end_ms else replace(c, end_ms=end))
     return out
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _refused(old: str, new: str, budget: int) -> bool:
+    """A shortened line the gate could not see is wrong, refused by computation (Ghosts S01, 2026-12-22: asked to
+    « leave it unfinished », the model cut « Vous venez de dire que Trevor... », meaning gone, length fine)."""
+    if not new or len(new) > budget:
+        return True
+    stem = new.rstrip(" .…").rstrip()
+    truncated = bool(stem) and old.startswith(stem) and len(stem) < len(old.rstrip(" .…"))
+    new_ellipsis = new.endswith(("...", "…")) and not old.endswith(("...", "…"))
+    return truncated or new_ellipsis
+
+
+def shorten_fast(cues: List[Cue], source: Dict[int, str], shorten: Callable[[str, str, int], str],
+                 max_cps: float, max_line: int) -> Tuple[List[Cue], int]:
+    """After ease_reading: each translated line still over `max_cps` is rewritten by `shorten(source_text,
+    line, budget)` within the characters its screen time allows; a reply over budget, a truncation or a new « … »
+    keeps the line as it was (the gate then judges it). Ids and times never change. Returns (cues, lines shortened).
+
+    Why (Ghosts S01, 2026-12-22): fast sitcom English leaves no pause to extend into, and 21 of 24 French translations
+    failed at 6-12 % of lines over 35 cps. Measured with TranslateGemma 4B on S01E16 / S01E02: 6.5 % → 1.5 % and
+    6.4 % → 1.2 %, 2-3 min per episode; of 12 lines read against the English, 9 kept the meaning, 2 lost a detail."""
+    out, n = [], 0
+    for c in cues:
+        budget = int(max_cps * (c.end_ms - c.start_ms) / 1000)
+        if len(c.text.replace("\n", "")) <= budget or c.id not in source:
+            out.append(c)
+            continue
+        old = _flat(c.text)
+        new = shorten(_flat(source[c.id]), old, budget).strip()  # may hold one line per speaker: kept as given
+        if _refused(old, _flat(new), budget):
+            out.append(c)
+            continue
+        out.append(wrap_lines([replace(c, text=new)], max_line)[0])
+        n += 1
+    return out, n

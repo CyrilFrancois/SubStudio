@@ -244,3 +244,25 @@ def test_backend_choice(monkeypatch):
     monkeypatch.setenv("TRANSLATOR", "openai")
     with pytest.raises(ValueError):
         make_translator()
+
+
+# The English -> French wording measured on Ghosts S01E16/E02 (2026-12-22: 6.5 % -> 1.5 % and 6.4 % -> 1.2 % fast);
+# changing it is a new measurement, not a refactor.
+MEASURED = ("<start_of_turn>user\nYou write French subtitles. Rewrite this French subtitle so it has at most 40 "
+            "characters, spaces included. Keep the meaning of the English line; keep « tu » or « vous » exactly as in "
+            "the French; drop filler words, repetitions and interjections first. Reply with the French subtitle only, "
+            "on one line.\n\nEnglish: I want to hear about the old days.\nFrench: J'aimerais en savoir plus sur le "
+            "passé.<end_of_turn>\n<start_of_turn>model\n")
+
+
+def test_shorten_sends_the_measured_wording_and_returns_the_first_line():
+    t, fake = translator(lambda p: ("Parlez-moi du passé.\nExtra chatter", "eos"))
+    got = t.shorten("I want to hear about the old days.", "J'aimerais en savoir plus sur le passé.", 40, "fr", "en")
+    assert fake.prompts == [MEASURED]
+    assert got == "Parlez-moi du passé."
+
+
+def test_shorten_gives_a_dialogue_one_line_per_speaker():
+    t, _ = translator(lambda p: ("- Il est beau. - Tu l'aimes.", "eos"))
+    assert t.shorten("- He's hot. - You love him.", "- Il est vraiment beau. - Tu l'aimes.", 30, "fr", "en") == \
+        "- Il est beau.\n- Tu l'aimes."

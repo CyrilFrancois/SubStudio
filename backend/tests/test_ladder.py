@@ -389,3 +389,46 @@ def test_count_existing_follows_the_saved_setting(monkeypatch):
     assert orch.count_existing is False
     monkeypatch.setattr(store, "load_settings", lambda: Settings(languages=["en"]))
     assert orch.count_existing is True                                 # the default: on (D-0002)
+
+
+class Wordy(Tag):
+    """Translates into a line too long for its screen time, and can shorten one when asked (LlamaCppTranslator)."""
+    def __init__(self):
+        super().__init__()
+        self.asked = []
+
+    def translate(self, items, target, context):
+        return [{"id": c["id"], "text": "Il faut absolument que nous parlions tous ensemble de ce qui s'est passé hier soir."}
+                for c in items]
+
+    def shorten(self, source, text, budget, target, source_lang):
+        self.asked.append((source, budget, target, source_lang))
+        return "Parlons d'hier soir."
+
+
+def test_a_translated_line_still_too_fast_is_shortened_by_the_translator():
+    ours = ExistingSub("en", "embedded", "0", marked=True)
+    run, ladder, _, _ = make(["en", "fr"], [ours], downloads=False)
+    ladder.deps.translator = Wordy()
+    go(run, ladder)
+    fr = run.cells["fr"]
+    assert fr.state == CellState.PASSED
+    # The last line has no next one: ease_reading gives it the time it needs, so only the first three are rewritten.
+    assert [c.text for c in fr.cues][:3] == ["Parlons d'hier soir."] * 3
+    assert fr.cues[3].text.startswith("Il faut absolument") and len(ladder.deps.translator.asked) == 3
+    assert [(c.id, c.start_ms) for c in fr.cues] == [(c.id, c.start_ms) for c in cues(ENGLISH)]  # ids, starts kept
+    assert ladder.deps.translator.asked[0][0] == ENGLISH[0] and ladder.deps.translator.asked[0][2] == "fr"
+    assert any("shortened" in a for a in fr.attempts)
+    assert run.cells["en"].cues is None or all("Parlons" not in c.text for c in run.cells["en"].cues)  # never a kept track
+
+
+def test_a_shortening_that_crashes_keeps_the_line_and_never_fails_the_video():
+    class Broken(Wordy):
+        def shorten(self, *a):
+            raise RuntimeError("llama-server HTTP 500")
+    ours = ExistingSub("en", "embedded", "0", marked=True)
+    run, ladder, _, _ = make(["en", "fr"], [ours], downloads=False)
+    ladder.deps.translator = Broken()
+    go(run, ladder)
+    assert run.cells["fr"].state == CellState.PASSED          # no gate in this fake: the lines reach it unchanged
+    assert all(c.text.startswith("Il faut absolument") for c in run.cells["fr"].cues)
