@@ -29,7 +29,8 @@ from .subtitles import Cue, TranslationContext
 logger = logging.getLogger("SubStudio.Artifacts")
 
 # Bump when a transcriber setting changes what Whisper writes (VAD, beam, segmentation, wrapping): old entries miss.
-ASR_VERSION = 1
+# 2 (2026-12-23): cues break at a pause and at 7 s (core/asr_result); a v1 transcript could hold a 702 s cue.
+ASR_VERSION = 2
 
 _FINGERPRINTS: Dict[Tuple[str, int, int], str] = {}
 _FP_LOCK = threading.Lock()

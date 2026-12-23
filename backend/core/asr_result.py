@@ -12,6 +12,12 @@ from .subtitles import Cue
 
 MAX_CHARS_TOTAL = 70  # characters before a cue is forced to break
 MAX_CHARS_LINE = 35   # target characters per line (two lines per cue at most)
+# A cue never spans a silence: the VAD drops music, but word times stay absolute, so two words of one sentence can be
+# minutes apart (Fallout S01E01, 2026-12-23: « One of life's children offer » … « your choice » made one 702 s cue,
+# and the transcript failed the gate at 33 % on speech). Times come from the words; these only decide where to cut.
+MAX_PAUSE_S = 1.0     # a longer pause between two words starts a new cue
+MAX_CUE_S = 7.0       # a cue ends before it would last longer than this
+MAX_WORD_S = 2.0      # one word's own span, clamped: a word Whisper stretched over music never holds the screen
 
 
 @dataclass
@@ -43,11 +49,16 @@ class AsrResult:
     segments: List[AsrSegment]
 
     def to_cues(self) -> List[Cue]:
-        """Cues built from word timestamps: break on sentence end or past MAX_CHARS_TOTAL; ids 1..n."""
-        words = [w for s in self.segments for w in s.words if w.text.strip()]
+        """Cues built from word timestamps: break on sentence end, past MAX_CHARS_TOTAL, at a pause over MAX_PAUSE_S or
+        before a cue would pass MAX_CUE_S; ids 1..n."""
+        words = [AsrWord(w.start, min(w.end, w.start + MAX_WORD_S), w.text, w.probability)
+                 for s in self.segments for w in s.words if w.text.strip()]
         groups, chunk, chars = [], [], 0
         for w in words:
             t = w.text.strip()
+            if chunk and (w.start - chunk[-1].end > MAX_PAUSE_S or w.end - chunk[0].start > MAX_CUE_S):
+                groups.append(chunk)
+                chunk, chars = [], 0
             chunk.append(w)
             chars += len(t) + 1
             if t.endswith((".", "!", "?")) or chars > MAX_CHARS_TOTAL:
