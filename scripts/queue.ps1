@@ -48,6 +48,9 @@ function Format-Queue($q) {
     return "queue $mode; $running; $($q.queued) queued"
 }
 
+# Every failure leaves its reason in queue.log: a scheduled run has no window (2026-12-23: the 08:00 pause failed
+# against a backend without /api/queue and logged nothing; Task Scheduler only showed result 1).
+try {
 switch ($Action) {
     'status' {
         if (-not (Get-BackendPid)) { Write-Log "backend stopped on port $Port (queue kept in $StateDir\jobs.sqlite3)"; break }
@@ -104,4 +107,8 @@ switch ($Action) {
         if (Get-BackendPid) { throw "Port $Port still has a listener after stopping pid $backend" }
         Write-Log ("paused and backend stopped: $($q.queued) queued, kept in $StateDir\jobs.sqlite3")
     }
+}
+} catch {
+    Write-Log ("FAILED: " + $_.Exception.Message)
+    exit 1
 }
