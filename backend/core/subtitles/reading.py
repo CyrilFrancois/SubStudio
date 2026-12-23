@@ -62,11 +62,27 @@ def _refused(old: str, new: str, budget: int) -> bool:
     return truncated or new_ellipsis
 
 
+_END = (".", "?", "!", "…", "»", '"', ")")   # a line ending so does not run on into the next one
+
+
+def _keep_run_on(old: str, new: str) -> Optional[str]:
+    """A line that runs on into the next (« … se venger, » / « donc il faut… ») keeps running on: the rewrite takes
+    the old ending back in place of its full stop (Ghosts S01E16, 2026-12-22: « … se venger. » then a lowercase
+    « donc »). A rewrite ending on « ? » or « ! » there is a different sentence: None, refused."""
+    if old.endswith(_END) or not new.endswith(_END):
+        return new
+    if not new.endswith("."):
+        return None
+    tail = old[len(old.rstrip(",;:—– ")):]   # the old line's own run-on mark (« , », « : », a dash), or nothing
+    return new.rstrip(".").rstrip() + tail
+
+
 def shorten_fast(cues: List[Cue], source: Dict[int, str], shorten: Callable[[str, str, int], str],
                  max_cps: float, max_line: int) -> Tuple[List[Cue], int]:
     """After ease_reading: each translated line still over `max_cps` is rewritten by `shorten(source_text,
-    line, budget)` within the characters its screen time allows; a reply over budget, a truncation or a new « … »
-    keeps the line as it was (the gate then judges it). Ids and times never change. Returns (cues, lines shortened).
+    line, budget)` within the characters its screen time allows; a reply over budget, a truncation, a new « … » or a
+    line that ran on and now ends on « ? »/« ! » keeps the line as it was (the gate then judges it); one that ran on
+    and now ends on a full stop gets its run-on mark back. Ids and times never change. Returns (cues, lines shortened).
 
     Why (Ghosts S01, 2026-12-22): fast sitcom English leaves no pause to extend into, and 21 of 24 French translations
     failed at 6-12 % of lines over 35 cps. Measured with TranslateGemma 4B on S01E16 / S01E02: 6.5 % → 1.5 % and
@@ -79,7 +95,8 @@ def shorten_fast(cues: List[Cue], source: Dict[int, str], shorten: Callable[[str
             continue
         old = _flat(c.text)
         new = shorten(_flat(source[c.id]), old, budget).strip()  # may hold one line per speaker: kept as given
-        if _refused(old, _flat(new), budget):
+        new = _keep_run_on(old, new) if new else new
+        if new is None or _refused(old, _flat(new), budget):
             out.append(c)
             continue
         out.append(wrap_lines([replace(c, text=new)], max_line)[0])

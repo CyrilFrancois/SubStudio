@@ -129,3 +129,17 @@ def test_shorten_fast_keeps_one_line_per_speaker():
     out, n = shorten_fast(cue, {1: "- You said he was hot. - You love him."},
                           lambda s, t, b: "- Il est beau.\n- Vous l'aimez.", CPS, 47)
     assert n == 1 and out[0].text == "- Il est beau.\n- Vous l'aimez."
+
+
+def test_shorten_fast_keeps_a_sentence_running_on_into_the_next_line():
+    # Ghosts S01E16 cues 434-435: « … se venger, » / « donc il faut simplement respecter cela. » (1.3 s: budget 45)
+    from core.subtitles import shorten_fast
+    cue = [Cue(434, 0, 1300, "Eh bien, il a dit qu'il ne voulait pas se venger,")]
+    src = {434: "Well, he said he didn't want revenge,"}
+    out, n = shorten_fast(cue, src, lambda s, t, b: "Il a dit qu'il ne voulait pas se venger.", CPS, 47)
+    assert n == 1 and out[0].text.replace("\n", " ") == "Il a dit qu'il ne voulait pas se venger,"
+    out, n = shorten_fast(cue, src, lambda s, t, b: "Il ne voulait pas se venger ?", CPS, 47)
+    assert n == 0 and out[0].text == cue[0].text                    # a question there is another sentence: refused
+    ended = [Cue(1, 0, 1300, "Eh bien, il a dit qu'il ne voulait pas du tout se venger.")]
+    out, n = shorten_fast(ended, {1: "x"}, lambda s, t, b: "Il ne voulait pas se venger.", CPS, 47)
+    assert n == 1 and out[0].text == "Il ne voulait pas se venger."  # a line that ended keeps its full stop
