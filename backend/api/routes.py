@@ -86,9 +86,12 @@ async def cancel_job(job_id: str):
 
 
 def _queue_state() -> QueueState:
-    store = job_store()
-    queued = sum(1 for j in store.active() if j.state == "queued")
-    return QueueState(paused=store.paused(), running_job_id=job_runner.running_job_id, queued=queued)
+    # The store's « running » row is written before the runner records its current job: read both, so a pause
+    # asked as a job starts never sees « nothing running ». busy covers work outside the queue (retry, save).
+    active = job_store().active()
+    running = job_runner.running_job_id or next((j.id for j in active if j.state == "running"), None)
+    return QueueState(paused=job_store().paused(), running_job_id=running, busy=job_runner.busy(),
+                      queued=sum(1 for j in active if j.state == "queued"))
 
 
 @router.get("/queue", response_model=QueueState)

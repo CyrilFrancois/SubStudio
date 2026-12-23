@@ -43,7 +43,7 @@ function Set-Paused([bool]$Paused) {
 }
 
 function Format-Queue($q) {
-    $running = if ($q.running_job_id) { "job $($q.running_job_id) running" } else { 'nothing running' }
+    $running = if ($q.running_job_id) { "job $($q.running_job_id) running" } elseif ($q.busy) { 'other work running' } else { 'nothing running' }
     $mode = if ($q.paused) { 'paused' } else { 'running' }
     return "queue $mode; $running; $($q.queued) queued"
 }
@@ -59,8 +59,9 @@ switch ($Action) {
             $env:SUBSTUDIO_MEDIA_ROOT = $MediaRoot
             $python = Join-Path $Repo '.venv\Scripts\python.exe'
             if (-not (Test-Path $python)) { throw "No virtual environment at $python (readme: Run it natively)." }
-            $out = Join-Path $StateDir 'backend.out.log'
-            $err = Join-Path $StateDir 'backend.err.log'
+            $stamp = Get-Date -Format 'yyyyMMdd-HHmm'   # one pair per start: the last night's trace is never overwritten
+            $out = Join-Path $StateDir "backend-$stamp.out.log"
+            $err = Join-Path $StateDir "backend-$stamp.err.log"
             # -X utf8: a redirected stdout is cp1252 otherwise, and a log line holding a check mark would fail.
             $p = Start-Process -FilePath $python -WorkingDirectory (Join-Path $Repo 'backend') -WindowStyle Hidden `
                 -ArgumentList '-X', 'utf8', '-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', "$Port" `
@@ -79,10 +80,13 @@ switch ($Action) {
     'pause' {
         $backend = Get-BackendPid
         if (-not $backend) { Write-Log 'backend already stopped: nothing runs'; break }
+        # Only a native backend (python) is stopped: under Docker the port belongs to Docker's own relay.
+        $name = (Get-Process -Id $backend).ProcessName
+        if ($name -notlike 'python*') { throw "Port $Port belongs to '$name' (pid $backend), not a native backend: not stopped." }
         $q = Set-Paused $true
         Write-Log ("pause asked: " + (Format-Queue $q))
         $deadline = (Get-Date).AddMinutes($WaitMinutes)
-        while ($q.running_job_id) {
+        while ($q.running_job_id -or $q.busy) {
             if ((Get-Date) -gt $deadline) {
                 Write-Log "job $($q.running_job_id) still running after $WaitMinutes min: left running, queue paused"
                 exit 2

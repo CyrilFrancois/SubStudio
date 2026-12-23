@@ -9,7 +9,8 @@
            a kept subtitle counts as coverage after a rescan and a refused one says why.
 
 Every change of a job publishes a full JobEvent on api.events_hub.hub. A job that was running when the backend
-stopped is marked failed on the next start (recover()): it never looks « running » forever.
+stopped goes back to the queue on the next start, and fails if it is interrupted again (recover()): it never looks
+« running » forever.
 SQLite with one connection behind a lock: writes come from the event loop and from pipeline threads.
 """
 
@@ -34,7 +35,8 @@ logger = logging.getLogger("SubStudio.JobStore")
 # bar under 100 %. Jobs stored with it are read without it (_row_to_job).
 STAGES = ("check", "download", "transcribe", "translate", "write")
 LOG_KEEP_PER_JOB = 2000            # a 45-min episode emits a few hundred lines; the cap only stops a runaway loop
-RESTART_REASON = "Interrupted: the backend stopped while this job was running. Start it again."
+RESTART_REASON = "Interrupted twice: the backend stopped while this job was running. Start it again."
+REQUEUED_NOTE = "The backend stopped while this job was running: it is back in the queue at its place."
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -92,6 +94,8 @@ class JobStore:
             cols = {r["name"] for r in self._db.execute("PRAGMA table_info(jobs)")}
             if "batch_id" not in cols:   # a store created before batches: add the column, old jobs have none
                 self._db.execute("ALTER TABLE jobs ADD COLUMN batch_id TEXT")
+            if "interruptions" not in cols:   # times a stopped backend put the job back in the queue (recover)
+                self._db.execute("ALTER TABLE jobs ADD COLUMN interruptions INTEGER NOT NULL DEFAULT 0")
 
     # ------------------------------------------------------------ reading
 
@@ -305,14 +309,28 @@ class JobStore:
         return ev
 
     def recover(self) -> List[str]:
-        """At start-up: a job left « running » by a stopped backend is failed with a sentence saying so.
-        Queued jobs stay queued and run again."""
+        """At start-up: a job left « running » by a stopped backend goes back to the queue at its own place
+        (created_at kept), its stages reset: a restart in the night skips nothing (Cyril 2026-12-23, batch over
+        several nights). Interrupted a second time, it is failed with a sentence saying so: a video that itself
+        stops the backend must not stop it at every start. Queued jobs stay queued. Returns the ids found running."""
         with self._lock:
-            ids = [r["id"] for r in self._db.execute("SELECT id FROM jobs WHERE state='running'").fetchall()]
-        for job_id in ids:
-            self.finish(job_id, "failed", RESTART_REASON)
-            logger.warning("Job %s was running when the backend stopped: marked failed", job_id)
-        return ids
+            rows = self._db.execute("SELECT id, interruptions FROM jobs WHERE state='running'").fetchall()
+            again = [r["id"] for r in rows if r["interruptions"] >= 1]
+            stages = json.dumps([StageProgress(stage=s, state="pending").model_dump() for s in STAGES])
+            for r in rows:
+                if r["id"] not in again:
+                    self._db.execute("UPDATE jobs SET state='queued', started_at=NULL, stages=?, interruptions="
+                                     "interruptions+1 WHERE id=?", (stages, r["id"]))
+        for r in rows:
+            if r["id"] in again:
+                self.finish(r["id"], "failed", RESTART_REASON)
+                logger.warning("Job %s was running when the backend stopped, a second time: marked failed", r["id"])
+            else:
+                self.log(r["id"], "WARNING", REQUEUED_NOTE)
+                logger.warning("Job %s was running when the backend stopped: back in the queue", r["id"])
+        if rows:
+            self._republish_queue()
+        return [r["id"] for r in rows]
 
     # ------------------------------------------------------------ verdicts
 

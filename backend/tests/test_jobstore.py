@@ -8,7 +8,7 @@ import pytest
 
 from api import job_runner as runner_mod
 from api.job_runner import JobRunner, stage_of
-from api.job_store import RESTART_REASON, STAGES, JobStore, overlay, use_store
+from api.job_store import REQUEUED_NOTE, RESTART_REASON, STAGES, JobStore, overlay, use_store
 from api.schemas import JobCreate, JobOptions, LanguageCoverage, LibraryResponse, LibraryVideo
 from core.events import event_manager
 from core.jobs import JobAborted, job_registry
@@ -143,22 +143,32 @@ def test_log_lines_carry_the_level_once():
     assert [(p["level"], p["message"]) for p in logs] == [("ERROR", "boom")]   # not « ERROR: boom »
 
 
-def test_restart_keeps_history_and_queue_and_fails_what_was_running(tmp_path):
+def test_restart_puts_the_running_job_back_at_its_place_once_then_fails_it(tmp_path):
     db = tmp_path / "jobs.sqlite3"
     s1 = JobStore(db)
     lib = library(video("a", {"fr": "missing"}), video("b", {"fr": "missing"}))
     a, b = s1.create(JobCreate(video_ids=["a", "b"]), lib).jobs
     s1.start(a.id)
+    s1.set_stage(a.id, "translate", "running", 0.25)
     s1.log(a.id, "INFO", "Translating FR (10/40 lines)")
-    s1.close()                                                   # the backend stops mid-job
+    s1.close()                                                   # the backend stops mid-job (a night restart)
 
     s2 = JobStore(db)
     assert s2.recover() == [a.id]
     ja, jb = s2.get(a.id), s2.get(b.id)
-    assert (ja.state, ja.error) == ("failed", RESTART_REASON)
-    assert (jb.state, jb.position) == ("queued", 0)               # still waiting, runs after the restart
-    assert [l.message for l in s2.logs(a.id)] == ["Translating FR (10/40 lines)"]
-    s2.close()
+    assert (ja.state, ja.position, ja.started_at, ja.error) == ("queued", 0, None, None)   # first again, not last
+    assert set(stage_states(ja).values()) == {"pending"}
+    assert (jb.state, jb.position) == ("queued", 1)
+    assert [l.message for l in s2.logs(a.id)] == ["Translating FR (10/40 lines)", REQUEUED_NOTE]
+    assert s2.next_queued().id == a.id
+    s2.start(a.id)
+    s2.close()                                                   # stopped again on the same video
+
+    s3 = JobStore(db)
+    assert s3.recover() == [a.id]
+    assert (s3.get(a.id).state, s3.get(a.id).error) == ("failed", RESTART_REASON)
+    assert s3.next_queued().id == b.id                          # a video that stops the backend never loops
+    s3.close()
 
 
 def test_cancel_queued_and_unknown(store):
@@ -387,6 +397,11 @@ def test_queue_route_pauses_and_resumes(store):
     store.set_paused(True)                                       # no job may start under the test client
     with TestClient(main.app) as client:
         store.create(JobCreate(video_ids=["a"]), library(video("a", {"fr": "missing"})))
-        assert client.get("/api/queue").json() == {"paused": True, "running_job_id": None, "queued": 1}
+        assert client.get("/api/queue").json() == {"paused": True, "running_job_id": None, "busy": False,
+                                                   "queued": 1}
         assert client.put("/api/queue", json={"paused": True}).json()["paused"] is True
         assert client.put("/api/queue", json={"paused": "x"}).status_code == 422
+        # A job the store marked running before the runner recorded it (the start race) still reads as running.
+        job = store.next_queued()
+        store.start(job.id)
+        assert client.get("/api/queue").json()["running_job_id"] == job.id

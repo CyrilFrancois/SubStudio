@@ -227,6 +227,8 @@ class QueueState(BaseModel):
     paused: bool = Field(..., description="True: no next job starts; the running one, if any, finishes. Stored, so "
                                           "it holds across a backend restart.")
     running_job_id: Optional[str] = Field(None, description="The job running now (still finishing while paused).")
+    busy: bool = Field(False, description="True while any pipeline work runs, a queued job or not (a retry, a "
+                                          "subtitle save): stopping the backend now would cut it.")
     queued: int = Field(..., description="Jobs waiting, in order.")
 
 

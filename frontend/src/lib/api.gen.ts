@@ -554,6 +554,12 @@ export interface components {
         /** QueueState */
         QueueState: {
             /**
+             * Busy
+             * @description True while any pipeline work runs, a queued job or not (a retry, a subtitle save): stopping the backend now would cut it.
+             * @default false
+             */
+            busy?: boolean;
+            /**
              * Paused
              * @description True: no next job starts; the running one, if any, finishes. Stored, so it holds across a backend restart.
              */

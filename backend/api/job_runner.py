@@ -129,6 +129,10 @@ class JobRunner:
         from core.jobs import job_registry
         return bool(getattr(self._orch, "active_jobs", None)) or bool(job_registry.active_ids())
 
+    def busy(self) -> bool:
+        """Any pipeline work in this process: the running job, a legacy batch, a retry or a subtitle save."""
+        return self._current is not None or self._busy()
+
     async def run_one(self, job: Job):
         from core.jobs import job_registry
         store = job_store()
