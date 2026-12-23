@@ -835,6 +835,51 @@
         "title": "ProviderStatus",
         "type": "object"
       },
+      "QueueState": {
+        "properties": {
+          "paused": {
+            "description": "True: no next job starts; the running one, if any, finishes. Stored, so it holds across a backend restart.",
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "queued": {
+            "description": "Jobs waiting, in order.",
+            "title": "Queued",
+            "type": "integer"
+          },
+          "running_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job running now (still finishing while paused).",
+            "title": "Running Job Id"
+          }
+        },
+        "required": [
+          "paused",
+          "queued"
+        ],
+        "title": "QueueState",
+        "type": "object"
+      },
+      "QueueStateUpdate": {
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "title": "QueueStateUpdate",
+        "type": "object"
+      },
       "Settings": {
         "description": "D-0002: languages are the only choice on the main path; the output is always the source file,\nreplaced in place after the check, renamed with '(Sub-OV,EN,FR)'.",
         "properties": {
@@ -1409,6 +1454,67 @@
           }
         },
         "summary": "Get Library",
+        "tags": [
+          "ui"
+        ]
+      }
+    },
+    "/api/queue": {
+      "get": {
+        "operationId": "get_queue_api_queue_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Queue",
+        "tags": [
+          "ui"
+        ]
+      },
+      "put": {
+        "description": "Pause or resume the queue between jobs (a batch run over several nights, Cyril 2026-12-23).",
+        "operationId": "put_queue_api_queue_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueStateUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Queue",
         "tags": [
           "ui"
         ]

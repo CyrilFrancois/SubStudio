@@ -248,6 +248,7 @@ Videos are addressed by `LibraryVideo.id` (hash of the path), never by the path 
 | `GET/PUT /api/settings` | `{languages, count_existing}`, JSON under `SUBSTUDIO_STATE_DIR`, written atomically. |
 | `POST/GET /api/jobs`, `DELETE /api/jobs/{id}`, `GET /api/events` | The job store (SQLite) or, with `SUBSTUDIO_API_STUB=1`, simulated jobs. `/api/events` is one SSE stream, frames discriminated by `kind` (`job`, `log` with the backend's `ts`, `library`). |
 | `GET/PUT /api/subtitles/{id}/{lang}` | `CueList`; GET adds each line's `flags` and the gate's `limits` (`api/review.flag_cues`). GET reads the video's « SubStudio <lang> » track (`api/subtitles.py`); `source_text` only while the run is in memory. PUT saves the text only, through the verified swap, tags the track `SUBSTUDIO_REVIEWED=yes` (the Library shows « reviewed »), and may rename a file that had no marker: the response's `video_id` is then the new one. 404/409/422/500 each carry one sentence. Stub: a sample, PUT not simulated. |
+| `GET/PUT /api/queue` | `{paused, running_job_id, queued}`; `PUT {paused}` pauses between jobs (the running one finishes) or resumes. Stored in the job store (`queue_state`), so it holds across a restart; `scripts/queue.ps1` drives it (pause, then stop the backend; resume starts it). Stub: 501. |
 | `GET /api/system` | `stub`, media root, CPU/RAM against the D-0001 budget. |
 
 **SSE frames are unnamed** — everything arrives on the default `message` event with a `type`

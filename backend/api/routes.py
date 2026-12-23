@@ -15,7 +15,8 @@ from .review import flag_cues
 from .job_runner import job_runner
 from .job_store import job_store, overlay
 from .schemas import (CueList, EventFrame, EventFrameDoc, Job, JobCreate, JobCreateResponse, JobEvent,
-                      JobList, LibraryResponse, LogEvent, Settings, SettingsResponse, SystemStatus)
+                      JobList, LibraryResponse, LogEvent, QueueState, QueueStateUpdate, Settings, SettingsResponse,
+                      SystemStatus)
 from .settings_store import load_settings, provider_status, save_settings
 
 logger = logging.getLogger("SubStudio.API")
@@ -82,6 +83,31 @@ async def cancel_job(job_id: str):
     if job is None:
         raise HTTPException(status_code=404, detail="No such job")
     return job
+
+
+def _queue_state() -> QueueState:
+    store = job_store()
+    queued = sum(1 for j in store.active() if j.state == "queued")
+    return QueueState(paused=store.paused(), running_job_id=job_runner.running_job_id, queued=queued)
+
+
+@router.get("/queue", response_model=QueueState)
+async def get_queue():
+    if STUB:
+        raise HTTPException(status_code=501, detail="Pausing the queue is not simulated in stub mode.")
+    return await asyncio.to_thread(_queue_state)
+
+
+@router.put("/queue", response_model=QueueState)
+async def put_queue(req: QueueStateUpdate):
+    """Pause or resume the queue between jobs (a batch run over several nights, Cyril 2026-12-23)."""
+    if STUB:
+        raise HTTPException(status_code=501, detail="Pausing the queue is not simulated in stub mode.")
+    if not job_runner.connected:
+        raise HTTPException(status_code=503, detail=NOT_CONNECTED)
+    await asyncio.to_thread(job_runner.set_paused, req.paused)
+    logger.info("Queue %s", "paused: the running job finishes, no next one starts" if req.paused else "resumed")
+    return await asyncio.to_thread(_queue_state)
 
 
 @router.get("/jobs/{job_id}/logs", response_model=List[LogEvent])

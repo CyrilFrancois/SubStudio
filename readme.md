@@ -107,6 +107,20 @@ On later runs, skip the first two lines: re-creating `.venv` fails while a backe
 Check it: open http://localhost:8000/health (shows `{"status":"online"}`), then
 http://localhost:8000/api/library (lists your videos). The first scan probes every video and takes a few seconds.
 
+**A batch over several nights.** `scripts\queue.ps1` pauses the queue between two videos (the running one finishes)
+and stops the backend, so nothing runs while you use the computer; `resume` starts the backend and continues with the
+first job still queued. The queue and the pause are kept in `backend\state\jobs.sqlite3`, so a backend restarted while
+paused stays paused. From the repository root, in PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\queue.ps1 resume -MediaRoot C:/Videos   # start or continue
+powershell -ExecutionPolicy Bypass -File .\scripts\queue.ps1 pause                         # finish the video, stop
+powershell -ExecutionPolicy Bypass -File .\scripts\queue.ps1 status
+```
+
+The API behind it: `GET /api/queue` and `PUT /api/queue` with `{"paused": true}`. Each run appends a line to
+`backend\state\queue.log`.
+
 **Terminal 2: frontend** (http://localhost:3000)
 
 ```powershell

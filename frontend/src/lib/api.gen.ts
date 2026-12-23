@@ -89,6 +89,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Queue */
+        get: operations["get_queue_api_queue_get"];
+        /**
+         * Put Queue
+         * @description Pause or resume the queue between jobs (a batch run over several nights, Cyril 2026-12-23).
+         */
+        put: operations["put_queue_api_queue_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -530,6 +551,29 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** QueueState */
+        QueueState: {
+            /**
+             * Paused
+             * @description True: no next job starts; the running one, if any, finishes. Stored, so it holds across a backend restart.
+             */
+            paused: boolean;
+            /**
+             * Queued
+             * @description Jobs waiting, in order.
+             */
+            queued: number;
+            /**
+             * Running Job Id
+             * @description The job running now (still finishing while paused).
+             */
+            running_job_id?: string | null;
+        };
+        /** QueueStateUpdate */
+        QueueStateUpdate: {
+            /** Paused */
+            paused: boolean;
+        };
         /**
          * Settings
          * @description D-0002: languages are the only choice on the main path; the output is always the source file,
@@ -865,6 +909,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryResponse"];
+                };
+            };
+        };
+    };
+    get_queue_api_queue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueState"];
+                };
+            };
+        };
+    };
+    put_queue_api_queue_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueStateUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -82,6 +82,17 @@ class JobRunner:
         if self._wake is not None:
             self._wake.set()
 
+    @property
+    def running_job_id(self) -> Optional[str]:
+        return self._current[0] if self._current else None
+
+    def set_paused(self, paused: bool):
+        """Pause: the running job finishes, no next one starts (the flag is stored, so it holds across a restart).
+        Resume: the queue runs again from its first queued job."""
+        job_store().set_paused(paused)
+        if not paused:
+            self.kick()
+
     def cancel(self, job_id: str) -> Optional[Job]:
         """Queued: cancelled at once. Running: the pipeline is aborted; its « cancelled » frame closes the job."""
         store = job_store()
@@ -103,6 +114,8 @@ class JobRunner:
             await self._wake.wait()
             self._wake.clear()
             while True:
+                if job_store().paused():
+                    break                    # checked between jobs only: a running video is never cut
                 job = job_store().next_queued()
                 if job is None:
                     break

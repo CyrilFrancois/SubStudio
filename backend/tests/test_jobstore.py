@@ -332,3 +332,61 @@ def test_routes_use_the_store(store):
         store.log(job.id, "INFO", "hello")
         assert [j["id"] for j in client.get("/api/jobs").json()["jobs"]] == [job.id]
         assert client.get(f"/api/jobs/{job.id}/logs").json()[0]["message"] == "hello"
+
+
+# ---------------------------------------------------------------- pause between jobs (Cyril, 2026-12-23)
+
+def test_pause_is_stored_and_holds_across_a_restart(tmp_path):
+    s = JobStore(tmp_path / "jobs.sqlite3")
+    assert s.paused() is False                                  # a store from before the flag runs as it did
+    s.set_paused(True)
+    s.close()
+    again = JobStore(tmp_path / "jobs.sqlite3")
+    assert again.paused() is True
+    again.set_paused(False)
+    assert again.paused() is False
+    again.close()
+
+
+def test_a_paused_queue_finishes_the_running_job_and_starts_no_next_one(store):
+    lib = library(*(video(v, {"fr": "missing"}) for v in "abc"))
+    a, b, c = store.create(JobCreate(video_ids=["a", "b", "c"]), lib).jobs
+    orch = FakeOrchestrator()
+    r = JobRunner()
+    first = orch.execute_pipeline
+
+    async def pause_during_the_first(video, opts, index, total):
+        r.set_paused(True)                                       # pressed while « a » runs
+        await first(video, opts, index, total)
+
+    orch.execute_pipeline = pause_during_the_first
+
+    async def go():
+        r.connect(orch, FakeVideoJob, FakeOptions)
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+        assert [store.get(j.id).state for j in (a, b, c)] == ["done", "queued", "queued"]
+        assert store.get(b.id).position == 0                    # the next to run is the one after « a »
+        orch.execute_pipeline = first
+        r.set_paused(False)
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+        assert [store.get(j.id).state for j in (a, b, c)] == ["done", "done", "done"]
+        await r.stop()
+
+    try:
+        asyncio.run(go())
+    finally:
+        event_manager.remove_listener(r._on_event)
+
+
+def test_queue_route_pauses_and_resumes(store):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    import main
+    store.set_paused(True)                                       # no job may start under the test client
+    with TestClient(main.app) as client:
+        store.create(JobCreate(video_ids=["a"]), library(video("a", {"fr": "missing"})))
+        assert client.get("/api/queue").json() == {"paused": True, "running_job_id": None, "queued": 1}
+        assert client.put("/api/queue", json={"paused": True}).json()["paused"] is True
+        assert client.put("/api/queue", json={"paused": "x"}).status_code == 422

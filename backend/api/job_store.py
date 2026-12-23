@@ -3,6 +3,7 @@
 
 - jobs     one row per video × requested languages: state, stages (JSON), times, one-sentence error;
 - logs     every line a job emitted, with the backend's timestamp, so a fresh tab shows the history;
+- queue_state whether the queue is paused (the running job finishes, no next one starts);
 - verdicts the quality gate's verdict on each pre-existing subtitle, per exact file (path + mtime + size): its
            origin when accepted (« kept »), provenance.REJECTED when refused; read by api/library._verdicts() so
            a kept subtitle counts as coverage after a rescan and a refused one says why.
@@ -47,6 +48,7 @@ CREATE INDEX IF NOT EXISTS logs_job ON logs(job_id, seq);
 CREATE TABLE IF NOT EXISTS verdicts (
     path_key TEXT NOT NULL, mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL, track_key TEXT NOT NULL,
     origin TEXT NOT NULL, PRIMARY KEY (path_key, track_key));
+CREATE TABLE IF NOT EXISTS queue_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -135,6 +137,18 @@ class JobStore:
         with self._lock:
             r = self._db.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY created_at, rowid LIMIT 1").fetchone()
             return self._row_to_job(r, 0) if r else None
+
+    def paused(self) -> bool:
+        """True while the queue is paused: no next job starts. Kept in the file, so a backend started in the
+        morning stays paused (a batch run over several nights, Cyril 2026-12-23)."""
+        with self._lock:
+            r = self._db.execute("SELECT value FROM queue_state WHERE key='paused'").fetchone()
+        return bool(r) and r["value"] == "1"
+
+    def set_paused(self, paused: bool):
+        with self._lock:
+            self._db.execute("INSERT INTO queue_state VALUES ('paused', ?) ON CONFLICT(key) DO UPDATE SET "
+                             "value=excluded.value", ("1" if paused else "0",))
 
     def logs(self, job_id: str, limit: int = 500) -> List[LogEvent]:
         with self._lock:

@@ -223,6 +223,17 @@ class SettingsResponse(BaseModel):
     providers: List[ProviderStatus]
 
 
+class QueueState(BaseModel):
+    paused: bool = Field(..., description="True: no next job starts; the running one, if any, finishes. Stored, so "
+                                          "it holds across a backend restart.")
+    running_job_id: Optional[str] = Field(None, description="The job running now (still finishing while paused).")
+    queued: int = Field(..., description="Jobs waiting, in order.")
+
+
+class QueueStateUpdate(BaseModel):
+    paused: bool
+
+
 class SystemStatus(BaseModel):
     stub: bool = Field(..., description="True when the API serves stub data (SUBSTUDIO_API_STUB=1): the UI must say so.")
     media_root: str
