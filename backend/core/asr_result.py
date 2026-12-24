@@ -86,6 +86,22 @@ class AsrResult:
                 for i, g in enumerate(groups, 1)]
 
 
+def main_language(windows: List[Tuple[str, float]]) -> Optional[Tuple[str, float]]:
+    """The film's main language from sample windows spread over it: the one with the most probability summed over
+    its sure windows, and that sum over all windows as its probability. None when no window is sure.
+    Why (Serial Experiments Lain, 2026-12-24): Whisper's own vote over the FIRST three speech segments heard the
+    English opening song and said « en » at 52 %; 10 of 11 sample windows said Japanese, and decoding Japanese as
+    English dropped most lines (« incomplete: 12-18 % of the speech has no subtitle »)."""
+    votes: Dict[str, float] = {}
+    for lang, p in windows:
+        if p >= SURE_WINDOW:
+            votes[lang] = votes.get(lang, 0.0) + p
+    if not votes:
+        return None
+    lang = max(votes, key=votes.get)
+    return lang, round(votes[lang] / len(windows), 3)
+
+
 def spoken_languages(windows: List[Tuple[str, float]], main: str) -> List[str]:
     """The languages a film speaks, from Whisper's detection on sample speech windows [(language, probability)]: the
     main one, plus each other language that is sure (≥ SURE_WINDOW) on at least MIN_WINDOWS windows and

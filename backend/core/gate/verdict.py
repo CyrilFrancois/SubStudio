@@ -70,7 +70,7 @@ def evaluate(cues: Sequence[Cue], speech: Sequence[Span], language: str, label: 
     an offset, such timing passes, while a kept or downloaded track's cannot be shown in sync and does not."""
     t = {**THRESHOLDS, **(limits or {})}
     s = measure_sync(cues, speech, duration_ms)
-    x = measure_text(cues, t["max_cps"], t["max_line_chars"])
+    x = measure_text(cues, t["max_cps"], t["max_line_chars"], source)
     lines = sum(len(c.text.split("\n")) for c in cues)
     wanted = normalize_language(language)
     if wanted is None:

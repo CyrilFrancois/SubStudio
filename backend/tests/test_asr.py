@@ -63,6 +63,16 @@ def test_a_second_language_counts_only_when_sure_on_several_windows():
     assert spoken_languages(real, "de") == ["de", "en"] and spoken_languages(real, "en") == ["en", "de"]
 
 
+def test_the_main_language_is_voted_across_the_film_not_from_its_opening_song():
+    from core.asr_result import main_language
+    # Measured on Serial Experiments Lain 03 (2026-12-24): its English opening song made Whisper say « en » at 52 %.
+    lain = [("en", .50), ("ja", .96), ("ja", .93), ("ja", 1.0), ("ja", .98), ("ja", .96), ("ja", .96), ("ja", .94),
+            ("ja", .91), ("ja", .91), ("ja", .96)]
+    lang, p = main_language(lain)
+    assert lang == "ja" and 0.85 < p < 0.9            # sure of Japanese, not sure enough to tag the audio (0.9)
+    assert main_language([("en", .3), ("fr", .2)]) is None   # nothing sure: Whisper's own vote decides
+
+
 def test_each_line_keeps_its_language_and_a_cue_never_mixes_two():
     from core.asr_result import label_languages
     segs = [AsrSegment(0.0, 2.0, "Where did you put the keys this morning?", -0.2, 0.01, 1.2,

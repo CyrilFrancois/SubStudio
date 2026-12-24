@@ -46,6 +46,7 @@ class CueText(TypedDict):
 
 def _from_ssafile(subs: pysubs2.SSAFile) -> List[Cue]:
     cues: List[Cue] = []
+    seen = set()
     for ev in subs:
         if ev.is_comment:
             continue
@@ -53,7 +54,14 @@ def _from_ssafile(subs: pysubs2.SSAFile) -> List[Cue]:
         text = "\n".join(line.strip() for line in ev.plaintext.split("\n")).strip()
         if not text:
             continue
-        cues.append(Cue(id=len(cues) + 1, start_ms=max(0, ev.start), end_ms=max(0, ev.end), text=text))
+        start, end = max(0, ev.start), max(0, ev.end)
+        # An exact duplicate (same times, same text) shows nothing more, and ffmpeg's SRT reader drops it: a track
+        # written with it decodes one cue short and fails the swap's check (For All Mankind S01E08, cues 720-721,
+        # 2026-12-23: « decodes to 721 cues instead of 722 »). Dropped here, the one door every subtitle comes in by.
+        if (start, end, text) in seen:
+            continue
+        seen.add((start, end, text))
+        cues.append(Cue(id=len(cues) + 1, start_ms=start, end_ms=end, text=text))
     return cues
 
 

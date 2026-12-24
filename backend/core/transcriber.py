@@ -12,7 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .asr_result import SAMPLE_WINDOWS, AsrResult, AsrSegment, AsrWord, label_languages, spoken_languages
+from .asr_result import (SAMPLE_WINDOWS, AsrResult, AsrSegment, AsrWord, label_languages, main_language,
+                         spoken_languages)
 from .jobs import JobHandle, JobAborted
 
 logger = logging.getLogger("SubStudio.Transcriber")
@@ -114,11 +115,22 @@ class VideoTranscriber:
         return audio
 
     def detect_language(self, audio: np.ndarray, model_size: Optional[str] = None) -> Tuple[str, float]:
-        """OV: the spoken language and its probability, voted over up to 3 speech windows (not only the first 30 s,
-        which is often music or a cold open)."""
+        """OV: the spoken language and its probability (languages())."""
+        lang, prob, _ = self.languages(audio, speech_timeline(audio), model_size)
+        return lang, prob
+
+    def languages(self, audio: np.ndarray, speech: Sequence[Tuple[float, float]], model_size: Optional[str] = None
+                  ) -> Tuple[str, float, List[Tuple[str, float]]]:
+        """(main language, its probability, the sample windows): voted over windows spread across the whole film
+        (asr_result.main_language), since the first speech is often a song or a cold open in another language;
+        Whisper's own vote over the first 3 speech segments only when no window is sure."""
+        windows = self.sample_languages(audio, speech, model_size)
+        voted = main_language(windows)
+        if voted:
+            return voted[0], voted[1], windows
         lang, prob, _ = self._get_model(model_size or self.default_model_size).detect_language(
             audio, vad_filter=True, vad_parameters=VAD, language_detection_segments=3)
-        return lang, prob
+        return lang, prob, windows
 
     def sample_languages(self, audio: np.ndarray, speech: Sequence[Tuple[float, float]],
                          model_size: Optional[str] = None) -> List[Tuple[str, float]]:
@@ -193,12 +205,11 @@ class VideoTranscriber:
             if language:
                 lang_prob = 1.0
             else:
-                language, lang_prob = self.detect_language(audio, target_size)
+                language, lang_prob, windows = self.languages(audio, speech, target_size)
                 logger.info(f"Detected audio language: {language} ({lang_prob:.0%})")
                 if not spans:
-                    # A film may speak several languages (Iron Sky: English and German): sampled before decoding,
-                    # so a one-language film is decoded exactly as before.
-                    windows = self.sample_languages(audio, speech, target_size)
+                    # A film may speak several languages (Iron Sky: English and German): from the same windows,
+                    # so a one-language film is decoded in one language as before.
                     found = spoken_languages(windows, language)
                     if len(found) > 1:
                         languages = found

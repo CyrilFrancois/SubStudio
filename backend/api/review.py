@@ -7,7 +7,7 @@ from typing import List
 
 from core.gate import THRESHOLDS
 from core.gate.sync import dialogue_cues
-from core.gate.text import _BROKEN, untranslated
+from core.gate.text import _BROKEN, is_repeat, untranslated
 from core.subtitles import Cue as CoreCue
 
 from .schemas import Cue, CueLimits, CueList
@@ -33,7 +33,7 @@ def flag_cues(cue_list: CueList) -> CueList:
             flags.append("long_line")
         if _BROKEN.search(c.text):
             flags.append("broken_text")
-        if prev is not None and prev.text.strip() == c.text.strip():
+        if prev is not None and is_repeat(prev.text, c.text):
             flags.append("duplicate")
         # Compared with its source while the run holds it; else as the file recorded it (SUBSTUDIO_UNTRANSLATED).
         if c.id in same_as_source or c.untranslated_from is not None:

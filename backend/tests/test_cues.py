@@ -43,6 +43,23 @@ def test_utf8_bom_and_crlf(tmp_path):
     assert cues[0].text.startswith("Ça va") and cues[0].start_ms == 1000 and cues[0].end_ms == 2500
 
 
+def test_an_exact_duplicate_is_dropped_so_ffmpeg_writes_every_cue_counted(tmp_path):
+    # For All Mankind S01E08: cues 720 and 721 had the same times and text; ffmpeg's SRT reader drops one, so the
+    # written track decoded one short and the swap refused the file.
+    import shutil, subprocess
+    line = "We're gonna get you back here. Okay?"
+    srt = (f"1\n00:00:01,000 --> 00:00:02,000\n{line}\n\n2\n00:00:01,000 --> 00:00:02,000\n{line}\n\n"
+           f"3\n00:00:01,000 --> 00:00:02,500\n{line}\n\n4\n00:00:03,000 --> 00:00:04,000\nBye.\n")
+    cues = parse(srt)
+    assert [(c.id, c.start_ms, c.end_ms) for c in cues] == [(1, 1000, 2000), (2, 1000, 2500), (3, 3000, 4000)]
+    if shutil.which("ffmpeg"):
+        f = tmp_path / "x.srt"
+        f.write_text(to_srt(cues), encoding="utf-8")
+        out = subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-f", "srt", "-"], capture_output=True,
+                             text=True, check=True).stdout
+        assert out.count("-->") == len(cues)
+
+
 def test_srt_round_trip_keeps_every_timing():
     cues = parse(FR_SRT)
     assert [(c.id, c.start_ms, c.end_ms) for c in cues] == [(1, 1000, 2500), (2, 3000, 4000)]

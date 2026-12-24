@@ -21,7 +21,7 @@ SAMPLE = [
     (39_000, 41_500, "That's not funny.", "Ce n'est pas drôle."),
     (42_100, 44_800, "I already made coffee.", "J'ai d?j? fait du café."),
     (45_400, 47_600, "Make it strong.", "Fais-le fort."),
-    (48_200, 50_300, "Hello?", "Allô ?"),
-    (50_900, 52_700, "Hello?", "Allô ?"),
+    (48_200, 50_300, "Is anyone there?", "Il y a quelqu'un ?"),
+    (50_900, 52_700, "Is anyone there?", "Il y a quelqu'un ?"),   # 3+ words: a one-word line said twice is dialogue
     (53_400, 56_000, "Okay. Now I'm calling your aunt.", "D'accord. Là, j'appelle ta tante."),
 ]

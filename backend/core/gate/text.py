@@ -18,6 +18,7 @@ _BROKEN = re.compile("|".join([
     chr(0xE2) + chr(0x20AC),                               # â€ : the start of ’ “ ” – read as cp1252
     r"[^\W\d_]\?[^\W\d_]",
 ]))
+MIN_REPEAT_WORDS = 3   # a repeated line counts from this many words (shorter ones are often said twice)
 # Speaker labels and SDH tags are not read as words; they would not change the language but do skew short cues.
 _LABEL = re.compile(r"^[A-Z][A-Z .'-]{1,30}:\s*|[\[(][^\])]*[\])]")
 
@@ -44,16 +45,33 @@ def detect_language(texts: Iterable[str]) -> tuple[Optional[str], float]:
     return best.lang.split("-")[0], round(best.prob, 3)
 
 
-def measure_text(cues: Sequence[Cue], max_cps: float, max_line: int) -> TextMeasure:
+def is_repeat(previous: str, text: str) -> bool:
+    """A line repeating the one before it, as the gate counts it (and Review flags it): from MIN_REPEAT_WORDS."""
+    return previous.strip() == text.strip() and len(text.split()) >= MIN_REPEAT_WORDS
+
+
+def cps(c: Cue) -> float:
+    """Characters per second over the whole cue, line breaks excluded: the reading-speed measure caption guides use."""
+    return len(c.text.replace("\n", "")) / max(0.001, (c.end_ms - c.start_ms) / 1000)
+
+
+def measure_text(cues: Sequence[Cue], max_cps: float, max_line: int, source: Optional[Sequence[Cue]] = None
+                 ) -> TextMeasure:
+    """With `source` (a translation's): a line whose source line was already over max_cps is not held against the
+    translation, which keeps the source's times (The Pitt S01E06, 2026-12-24: the English captions sat at 4.6 % over,
+    the French at 5 % after shortening 104 lines)."""
     talk = dialogue_cues(cues)
     if not talk:
         raise ValueError("no dialogue cue to read")
     lang, share = detect_language(c.text for c in talk)
-    # Characters per second over the whole cue, line breaks excluded: the reading-speed measure caption guides use.
-    within = sum(1 for c in talk if len(c.text.replace("\n", "")) / ((c.end_ms - c.start_ms) / 1000) <= max_cps)
+    fast_source = {c.id for c in source if cps(c) > max_cps} if source else set()
+    within = sum(1 for c in talk if cps(c) <= max_cps or c.id in fast_source)
     long_lines = sum(1 for c in cues for line in c.text.split("\n") if len(line) > max_line)
     broken = sum(len(_BROKEN.findall(c.text)) for c in cues)
-    dups = sum(1 for a, b in zip(cues, cues[1:]) if a.text.strip() == b.text.strip())
+    # A short line said twice is dialogue (« Marge. » « Marge. », « I'm sorry. »): The Talented Mr. Ripley's transcript
+    # held 32 repeats, 19 of them under 3 words, and its French failed at 35 (2026-12-24). Counted from 3 words, as
+    # the untranslated rule does; a doubled file still repeats its long lines.
+    dups = sum(1 for a, b in zip(cues, cues[1:]) if is_repeat(a.text, b.text))
     return TextMeasure(lang, share, round(within / len(talk), 3), long_lines, broken, dups, len(cues))
 
 

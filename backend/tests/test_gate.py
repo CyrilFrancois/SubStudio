@@ -132,6 +132,21 @@ def test_text_measures():
     cues, _ = _episode()
     m = measure_text(cues + [replace(cues[-1], id=9_999)], max_cps=35, max_line=47)
     assert (m.language, m.broken_chars, m.duplicates) == ("en", 0, 1)
+    # A short line said twice is dialogue, not a doubled file (« Marge. » « Marge. », Ripley 2026-12-24).
+    said_twice = cues[:5] + [replace(cues[5], text="Marge."), replace(cues[6], text="Marge.")] + cues[7:]
+    assert measure_text(said_twice, max_cps=35, max_line=47).duplicates == 0
+
+
+def test_a_translation_is_not_held_to_a_reading_speed_its_source_did_not_meet():
+    # The Pitt S01E06: the English captions sat at 4.6 % too fast; the French kept their times and failed at 5 %.
+    cues, _ = _episode()
+    fast = {c.id for c in cues[:15]}                                                         # 15 of ~200: over 5 %
+    source = [replace(c, end_ms=c.start_ms + 600) if c.id in fast else c for c in cues]      # too fast already
+    french = [replace(c, text=c.text + " là") for c in source]
+    assert measure_text(french, 35, 47).within_cps < 0.95                                   # alone: fails
+    assert measure_text(french, 35, 47, source).within_cps == 1.0                           # its source's lines excused
+    own = [replace(c, end_ms=c.start_ms + 600) if c.id in {cues[20].id} else c for c in french]
+    assert measure_text(own, 35, 47, source).within_cps < 1.0       # a line the source read fine still counts
     # « Café au lait, déjà vu » after two classic faults: a lost byte (U+FFFD) and UTF-8 read as cp1252 (é -> Ã©).
     broken = ("Caf" + chr(0xFFFD) + " au lait, d" + "é".encode("utf-8").decode("cp1252") + "j"
               + "à".encode("utf-8").decode("cp1252", "replace") + " vu")
