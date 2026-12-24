@@ -52,6 +52,16 @@ def subtitle_streams(path: Path) -> Dict[int, int]:
     subs = [s["index"] for s in _probe(Path(path)).get("streams", []) if s.get("codec_type") == "subtitle"]
     return dict(enumerate(subs))
 
+def substudio_languages(path: Path) -> list:
+    """ISO 639-1 of every track SubStudio wrote into this video (title « SubStudio xx »), in stream order: what an
+    earlier run validated, which the swap keeps."""
+    from ..provenance import TRACK_TITLE_PREFIX
+    titles = [(s.get("tags") or {}).get("title") or "" for s in _probe(Path(path)).get("streams", [])
+              if s.get("codec_type") == "subtitle"]
+    return [t[len(TRACK_TITLE_PREFIX):] for t in titles
+            if t.startswith(TRACK_TITLE_PREFIX) and len(t) == len(TRACK_TITLE_PREFIX) + 2]
+
+
 def _is_cover(stream: dict) -> bool:
     return bool(stream.get("disposition", {}).get("attached_pic"))
 

@@ -131,6 +131,18 @@ def test_retry_one_cell_reuses_the_source_and_rebuilds_the_output(clip):
     assert event_manager.state_cache[str(clip)]["status"] == "done"
 
 
+def test_a_later_job_for_one_language_keeps_the_languages_the_file_already_carries(clip):
+    # Ghosts S01E17 (2026-12-24): a French-only retry renamed « (Sub-EN) » to « (Sub-FR) », the English track inside.
+    orch = orchestrator(Tag())
+    process(orch, clip, ("de",))
+    first = Path(orch.runs[str(clip)].output_path)
+    assert first.name == "episode (Sub-DE).mkv"
+    process(orchestrator(Tag()), first, ("fr",))                # a new job: its run holds only French
+    final = next(clip.parent.glob("episode (Sub-*).mkv"))
+    assert final.name == "episode (Sub-FR,DE).mkv"
+    assert [t[0] for t in tracks(final)] == ["SubStudio de", "SubStudio fr"]
+
+
 def test_a_failed_language_never_costs_the_video(clip):
     # The video is what a retry starts from: after a partial run it exists, renamed, with the passed language only.
     orch = orchestrator(Tag(broken={"fr"}))

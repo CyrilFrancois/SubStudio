@@ -21,8 +21,9 @@ from typing import Dict, Optional
 from ..cells import CellState, VideoRun
 from ..gate.text import untranslated
 from ..jobs import JobHandle
-from ..provenance import REJECTED, track_key
+from ..provenance import REJECTED, parse_name_marker, track_key
 from .inplace import OutputResult, update_in_place
+from .media import substudio_languages
 
 
 def current_path(run: VideoRun) -> Path:
@@ -49,10 +50,18 @@ def write_run(run: VideoRun, job: Optional[JobHandle] = None) -> Optional[Output
     # are copied as they are), so it passes none rather than positions that now name other tracks.
     rejected = [int(ref) for (kind, ref), passed in run.judged.items() if kind == "embedded" and not passed] \
         if run.output_path is None else []
+    # Every language the file will carry validated: this run's, plus what earlier runs validated and the swap keeps,
+    # i.e. SubStudio's own tracks in the file and the languages its name already claims (a kept human track is no
+    # SubStudio track). 2026-12-24: a French-only retry of « Ghosts S01E17 (Sub-EN) » renamed it « (Sub-FR) » with
+    # its English track still inside.
+    here = [c.language for c in passed]
+    now = current_path(run)
+    earlier = substudio_languages(now) + (parse_name_marker(now.stem) or [])
+    validated = here + [l for l in dict.fromkeys(earlier) if l not in here]
     result = update_in_place(
         current_path(run),
         {c.language: c.cues for c in new},
-        [c.language for c in passed],
+        validated,
         origins={c.language: c.origin.kind() for c in new},
         reviewed={c.language for c in new if c.reviewed},
         audio_language=run.audio_tag,
