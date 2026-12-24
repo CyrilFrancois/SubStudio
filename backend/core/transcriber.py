@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .asr_result import AsrResult, AsrSegment, AsrWord
+from .asr_result import SAMPLE_WINDOWS, AsrResult, AsrSegment, AsrWord, label_languages, spoken_languages
 from .jobs import JobHandle, JobAborted
 
 logger = logging.getLogger("SubStudio.Transcriber")
@@ -120,6 +120,40 @@ class VideoTranscriber:
             audio, vad_filter=True, vad_parameters=VAD, language_detection_segments=3)
         return lang, prob
 
+    def sample_languages(self, audio: np.ndarray, speech: Sequence[Tuple[float, float]],
+                         model_size: Optional[str] = None) -> List[Tuple[str, float]]:
+        """Whisper's language on up to SAMPLE_WINDOWS windows of 30 s of speech only, spread evenly over the film:
+        [(language, probability)]. 5-14 s per window on this laptop (measured beside a running transcription).
+        Only the sampled windows are copied, never the whole film's speech."""
+        spans = [(int(a * SAMPLE_RATE), int(b * SAMPLE_RATE)) for a, b in speech] or [(0, len(audio))]
+        total, size = sum(b - a for a, b in spans), 30 * SAMPLE_RATE
+        chunks = max(1, total // size)
+        picks = sorted({int(i * chunks / SAMPLE_WINDOWS) for i in range(SAMPLE_WINDOWS)}) if chunks > SAMPLE_WINDOWS \
+            else list(range(chunks))
+
+        def window(offset: int) -> np.ndarray:
+            """30 s of speech starting `offset` samples into the speech, gathered across spans."""
+            parts, need, seen = [], size, 0
+            for a, b in spans:
+                if seen + (b - a) <= offset:
+                    seen += b - a
+                    continue
+                start = a + max(0, offset - seen)
+                take = min(b, start + need)
+                parts.append(audio[start:take])
+                need -= take - start
+                seen += b - a
+                if need <= 0:
+                    break
+            return np.concatenate(parts)
+
+        model = self._get_model(model_size or self.default_model_size)
+        out = []
+        for i in picks:
+            lang, prob, _ = model.detect_language(window(i * size), language_detection_segments=1)
+            out.append((lang, prob))
+        return out
+
     def detect_video_language(self, video_path: str, job: Optional[JobHandle] = None) -> Tuple[str, float]:
         """The OV of a video whose audio stream carries no language tag (plan() needs it before planning).
         Raises the same named errors as transcribe() on no audio track, empty audio or no speech."""
@@ -155,14 +189,26 @@ class VideoTranscriber:
                 raise Exception(f"No speech detected in {duration:.0f} s of audio: no subtitle to make.")
 
             whisper = self._get_model(target_size)
+            languages: List[str] = []
             if language:
                 lang_prob = 1.0
             else:
                 language, lang_prob = self.detect_language(audio, target_size)
                 logger.info(f"Detected audio language: {language} ({lang_prob:.0%})")
+                if not spans:
+                    # A film may speak several languages (Iron Sky: English and German): sampled before decoding,
+                    # so a one-language film is decoded exactly as before.
+                    windows = self.sample_languages(audio, speech, target_size)
+                    found = spoken_languages(windows, language)
+                    if len(found) > 1:
+                        languages = found
+                        logger.info(f"Several languages spoken: {', '.join(found)} "
+                                    f"({', '.join(f'{l} {p:.0%}' for l, p in windows)}): each line keeps its own")
 
             options = dict(language=language, beam_size=5, word_timestamps=True,
                            initial_prompt=names_prompt(names), condition_on_previous_text=False)
+            if languages:
+                options["multilingual"] = True   # Whisper re-detects the language on every 30 s window
             if spans:
                 # faster-whisper ignores the VAD when clips are given: the caller chose the spans.
                 options["clip_timestamps"] = [x for s in spans for x in s]
@@ -192,9 +238,11 @@ class VideoTranscriber:
                 # An empty result would flow on to translation and muxing as a « done » job with blank tracks.
                 raise Exception(f"No words recognised in {duration:.0f} s of audio: no subtitle to make.")
 
+            if languages:
+                label_languages(out, languages)
             on_progress(file_id, "transcribing", 95, f"{file_prefix} Step 2/5: Finalizing subtitles...")
             return AsrResult(model=target_size, language=language, language_probability=lang_prob,
-                             duration=duration, speech=speech, segments=out)
+                             duration=duration, speech=speech, segments=out, languages=languages)
 
         except JobAborted:
             logger.warning(f"🛑 {file_prefix} Transcription aborted by user.")

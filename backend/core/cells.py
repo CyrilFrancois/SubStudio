@@ -11,7 +11,7 @@ stage reads VideoRun.passed().
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -142,32 +142,57 @@ class VideoRun:
 def produce_cell(cell: Cell, source: Source, translator: Translator,
                  on_batch: Optional[Callable[[int, int], None]] = None,
                  check_abort: Optional[Callable[[], None]] = None,
-                 cache: Optional[ArtifactCache] = None, known: Optional[Dict[int, str]] = None) -> None:
+                 cache: Optional[ArtifactCache] = None, known: Optional[Dict[int, str]] = None,
+                 as_spoken: bool = False) -> None:
     """Fills one cell from the source: kept as is when it is already in that language, else translated.
     Sets PASSED with its origin, or FAILED with the one-sentence reason. JobAborted propagates.
     With `cache` (core/artifacts), lines translated by an earlier run are reused and each batch is kept.
     `known` ({source cue id: text}) are lines already translated in the file (a partial track, ladder): only the
-    others are sent; they win over the cache, being what shipped."""
+    others are sent; they win over the cache, being what shipped.
+    A source speaking several languages (Cue.lang) is kept as is only for the cell `as_spoken` (the OV, D-0006);
+    every other cell keeps its own language's lines and translates the rest, whatever the source's main language."""
     cell.state, cell.reason, cell.cues, cell.reviewed = CellState.RUNNING, "", None, False
     cell.left_in_source = []
-    if source.language == cell.language:
+    spoken = {c.lang for c in source.cues if c.lang}
+    mixed = len(spoken) > 1
+    # As spoken only when this language is one of those spoken: an OV tagged otherwise is translated, as before.
+    if (as_spoken and mixed and cell.language in spoken) or (source.language == cell.language and not mixed):
         rung = Rung.ASR if source.rung == Rung.ASR else Rung.EXISTING
         cell.cues, cell.origin, cell.state = source.cues, Origin(rung), CellState.PASSED
         return
     rung = Rung.ASR if source.rung == Rung.ASR else Rung.TRANSLATE
     cell.origin = Origin(rung, source.language)
     left: Dict[int, str] = {}
-    key = cache.lines_key(source.cues, cell.language, translator.name, source.context) if cache else None
+    # A film that speaks several languages (Cue.lang, core/asr_result): a line already in this cell's language stays
+    # as heard, every other line is translated from its OWN language, one run per language. One language: one run.
+    runs: Dict[Optional[str], List[Cue]] = {}
+    for c in source.cues:
+        if c.lang != cell.language:
+            runs.setdefault(c.lang or source.language, []).append(c)
+    total, done_before = sum(len(r) for r in runs.values()), 0
+    texts: Dict[int, str] = {}
     try:
-        # One cue the model keeps answering wrongly no longer costs the language: it stays in the source language,
-        # is named here, and the gate's « untranslated » check judges the whole cell (core/subtitles/translate.py).
-        cell.cues = translate_cues(source.cues, cell.language, source.context, translator,
-                                   on_batch=on_batch, check_abort=check_abort, left_in_source=left,
-                                   known={**((cache.load_lines(key) or {}) if cache else {}), **(known or {})} or None,
-                                   on_texts=(lambda texts: cache.save_lines(key, texts)) if cache else None)
+        for lang, run in runs.items():
+            ctx = replace(source.context, source_lang=lang) if lang != source.context.source_lang else source.context
+            key = cache.lines_key(run, cell.language, translator.name, ctx) if cache else None
+            ids = {c.id for c in run}
+            offset = done_before
+            # One cue the model keeps answering wrongly no longer costs the language: it stays in the source
+            # language, is named here, and the gate's « untranslated » check judges the whole cell
+            # (core/subtitles/translate.py).
+            out = translate_cues(run, cell.language, ctx, translator,
+                                 on_batch=(lambda d, _n: on_batch(offset + d, total)) if on_batch else None,
+                                 check_abort=check_abort, left_in_source=left,
+                                 known={**((cache.load_lines(key) or {}) if cache else {}),
+                                        **{i: t for i, t in (known or {}).items() if i in ids}} or None,
+                                 on_texts=(lambda t, k=key: cache.save_lines(k, t)) if cache else None)
+            texts.update({c.id: c.text for c in out})
+            done_before += len(run)
     except TranslationFailed as e:
         cell.state, cell.reason = CellState.FAILED, str(e)
         return
+    cell.cues = [replace(c, text=texts.get(c.id, c.text), lang=cell.language if mixed else c.lang)
+                 for c in source.cues]
     if left:
         ids = sorted(left)
         cell.left_in_source = ids

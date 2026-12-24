@@ -151,6 +151,65 @@ def test_a_transcribed_source_in_the_wanted_language_is_transcribed_not_translat
     assert other.origin == Origin(Rung.ASR, "en") and other.origin.label() == "transcribed, translated from en"
 
 
+def test_a_film_in_two_languages_keeps_lines_as_heard_and_translates_each_from_its_own():
+    # Iron Sky (Cyril, 2026-12-24, D-0006): English and German spoken. OV keeps each line as spoken; the English
+    # track keeps the English lines and translates the German ones from German; French translates each from its own.
+    langs = ["en", "de", "de", "en"]
+    cues = [Cue(id=i + 1, start_ms=i * 1000, end_ms=i * 1000 + 900, text=t, lang=l)
+            for i, (t, l) in enumerate(zip(ENGLISH, langs))]
+    source = Source(cues=cues, rung=Rung.ASR, language="de", context=TranslationContext(source_lang="de"))
+
+    class Seen(Tag):
+        def translate(self, batch, target, context):
+            self.calls.append((target, context.source_lang, [c["id"] for c in batch]))
+            return [{"id": c["id"], "text": f"[{target}] {c['text']}"} for c in batch]
+
+    model = Seen()
+    ov, en, fr = Cell("de"), Cell("en"), Cell("fr")
+    produce_cell(ov, source, model, as_spoken=True)
+    for cell in (en, fr):
+        produce_cell(cell, source, model)
+    assert ov.state == CellState.PASSED and ov.cues == cues and ov.origin.label() == "transcribed"  # as spoken
+    assert [c.text for c in en.cues] == [ENGLISH[0], f"[en] {ENGLISH[1]}", f"[en] {ENGLISH[2]}", ENGLISH[3]]
+    assert [c.text for c in fr.cues] == [f"[fr] {t}" for t in ENGLISH]
+    assert sorted(model.calls) == [("en", "de", [2, 3]), ("fr", "de", [2, 3]), ("fr", "en", [1, 4])]
+    assert {c.lang for c in en.cues} == {"en"} and {c.lang for c in fr.cues} == {"fr"}
+    # The audio tagged English makes EN the OV: then the German cell is a full German track, not the mixed one.
+    de, model.calls = Cell("de"), []
+    produce_cell(de, source, model)
+    assert [c.text for c in de.cues] == [f"[de] {ENGLISH[0]}", ENGLISH[1], ENGLISH[2], f"[de] {ENGLISH[3]}"]
+    assert model.calls == [("de", "en", [1, 4])] and de.origin.kind() == "translated"
+    # An OV in a language nobody speaks here (a wrong audio tag) is translated, never kept mixed.
+    fr_ov, model.calls = Cell("fr"), []
+    produce_cell(fr_ov, source, model, as_spoken=True)
+    assert [c.text for c in fr_ov.cues] == [f"[fr] {t}" for t in ENGLISH]
+
+
+def test_the_ov_cell_of_a_film_in_two_languages_is_kept_as_spoken_through_the_pipeline(clip):
+    # The wiring the unit test above cannot see: the ladder passes plan.is_ov to produce_cell.
+    langs = ["en", "de", "de", "en"]
+
+    class Asr:
+        language, language_probability = "de", 0.95
+
+        def to_cues(self):
+            return [Cue(id=i + 1, start_ms=i * 1000, end_ms=i * 1000 + 900, text=t, lang=l)
+                    for i, (t, l) in enumerate(zip(ENGLISH, langs))]
+
+    class Seen(Tag):
+        def translate(self, batch, target, context):
+            self.calls.append((target, context.source_lang))
+            return [{"id": c["id"], "text": f"[{target}] {c['text']}"} for c in batch]
+
+    clip.with_suffix(".srt").unlink()                                   # no human subtitle: rung 4, the transcript
+    model = Seen()
+    orch = orchestrator(model)
+    orch.transcriber.transcribe = lambda **kw: Asr()
+    orch.transcriber.detect_video_language = lambda *a, **k: ("de", 0.95)
+    process(orch, clip, ["ov", "en"])
+    assert model.calls == [("en", "de")]                                # OV (de) never translated: kept as spoken
+
+
 def test_one_cue_the_model_never_answers_no_longer_costs_the_language():
     # Ghosts S05E12 FR (2026-11-19): one cue of 513 used to fail the cell. Now it stays English, named on the cell,
     # and the gate's « untranslated » check judges the whole cell (core/gate/verdict.py).

@@ -32,6 +32,10 @@ class Cue:
     start_ms: int
     end_ms: int
     text: str  # lines separated by "\n"; no formatting tags
+    # ISO 639-1 of THIS line, set only in a transcript of a film where several languages are spoken (core/asr_result):
+    # translation keeps a line already in the target language and translates the rest from their own language.
+    # None everywhere else: one language for the whole track, as before.
+    lang: Optional[str] = None
 
 
 class CueText(TypedDict):

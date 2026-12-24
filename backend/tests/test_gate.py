@@ -163,6 +163,26 @@ def test_lines_left_in_the_source_language_are_caught_by_id():
     assert untranslated([replace(c, text="Jay !") for c in cues], names) == []
 
 
+GERMAN = ["Wir sollten jetzt nach Hause gehen.", "Wo hast du heute die Schlüssel hingelegt?",
+          "Niemand erzählt mir hier jemals etwas.", "Das ist die schlechteste Idee überhaupt."]
+
+
+def test_a_film_in_two_languages_passes_as_spoken_and_kept_lines_are_not_untranslated():
+    # D-0006 (Iron Sky): the OV transcript keeps each line in the language spoken, mostly English here while the
+    # cell is German; the English track keeps the English lines of that source as heard.
+    cues, speech = _episode()
+    mixed = [replace(c, lang="en") if i % 3 else replace(c, text=GERMAN[i % 4], lang="de") for i, c in enumerate(cues)]
+    assert evaluate(mixed, speech, "de").passed, evaluate(mixed, speech, "de").reason
+    one_lang = [replace(c, lang=None) for c in mixed]                  # the same text, without the per-line language
+    assert [c.name for c in evaluate(one_lang, speech, "de").checks if not c.passed] == ["language"]
+    english = [replace(c, text=cues[i].text if c.lang == "de" else c.text, lang="en") for i, c in enumerate(mixed)]
+    v = evaluate(english, speech, "en", source=mixed)
+    assert v.passed, v.reason
+    # The same rule writes the file's tag (core/output/run): kept lines are not tagged, without the language they are.
+    from core.gate.text import untranslated
+    assert untranslated(mixed, english, "en") == [] and len(untranslated(mixed, english)) > 10
+
+
 def test_drift_is_not_measured_on_a_short_track_rather_than_reported_zero():
     cues, speech = _episode(minutes=1)
     m = measure_sync(cues, speech)

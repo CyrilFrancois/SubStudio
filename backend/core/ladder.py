@@ -260,9 +260,10 @@ class Ladder:
     async def _produce(self, cell, source: Source, on_batch, known: Optional[Dict[int, str]] = None) -> bool:
         """Translate (or keep, for a transcript in the cell's language) from `source`, wrap the lines as they will
         be written, then gate them. False with cell.reason set when either step fails."""
+        plan = self.run.plans.get(cell.language)
         await asyncio.to_thread(produce_cell, cell, source, self.deps.translator,
                                 on_batch=on_batch, check_abort=self.deps.check_abort, cache=self.deps.artifacts,
-                                known=known)
+                                known=known, as_spoken=bool(plan and plan.is_ov))
         if cell.state != CellState.PASSED:
             return False
         # Wrapped at the gate's own line limit: one number, so SubStudio's wrapping can never fail its own gate.
@@ -273,7 +274,9 @@ class Ladder:
             await self._speech_ready()
             cell.cues = ease_reading(cell.cues, THRESHOLDS["max_cps"],
                                      audio_end_ms=self.run.speech[1] if self.run.speech else None)
-        translated = source.language != cell.language
+        # What produce_cell did, not a comparison of languages: a source speaking several languages is translated
+        # line by line even into its main language, and kept as spoken for the OV (D-0006).
+        translated = cell.origin is not None and cell.origin.kind() == "translated"
         shorten = getattr(self.deps.translator, "shorten", None)
         if translated and shorten is not None:
             # A line still too fast after the pause: rewritten within its character budget by the translator,
@@ -287,7 +290,9 @@ class Ladder:
                 except Exception as e:  # the line stays as it was and the gate judges it: never the video's failure
                     logger.error(f"{cell.language}: shortening a too-fast line failed: {str(e)[:200]}")
                     return ""
-            cell.cues, n = await asyncio.to_thread(shorten_fast, cell.cues, {c.id: c.text for c in source.cues}, ask,
+            # A line kept as heard (already in this language, a film speaking several) is not a translation to shorten.
+            cell.cues, n = await asyncio.to_thread(shorten_fast, cell.cues,
+                                                   {c.id: c.text for c in source.cues if c.lang != cell.language}, ask,
                                                    THRESHOLDS["max_cps"], THRESHOLDS["max_line_chars"])
             if n:
                 self._note(cell.language, f"translate: {n} line(s) too fast to read were shortened")

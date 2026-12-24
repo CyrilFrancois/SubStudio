@@ -118,7 +118,9 @@ def _translated_from(run: Optional[VideoRun], lang: str) -> Tuple[Optional[str],
     source = run.source_of(lang) if run else None
     if source is None:
         return None, {}
-    return run.cells[lang].origin.from_language, {c.id: c.text for c in source.cues}
+    # A line kept as heard (already in this language, a film speaking several, D-0006) has no translation source.
+    return run.cells[lang].origin.from_language, {c.id: c.text for c in source.cues
+                                                   if not (c.lang and c.lang == lang)}
 
 
 def get_cue_list(orch, video_id: str, path: str, lang: str) -> CueList:

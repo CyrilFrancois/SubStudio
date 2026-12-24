@@ -57,11 +57,14 @@ def measure_text(cues: Sequence[Cue], max_cps: float, max_line: int) -> TextMeas
     return TextMeasure(lang, share, round(within / len(talk), 3), long_lines, broken, dups, len(cues))
 
 
-def untranslated(source: Sequence[Cue], translated: Sequence[Cue]) -> List[int]:
+def untranslated(source: Sequence[Cue], translated: Sequence[Cue], language: Optional[str] = None) -> List[int]:
     """Ids whose translated text is still the source text. Compared by id, exactly (whitespace and case aside):
     one detection over the whole file would still call a track with 20 % English lines « French ». Lines under
-    3 words are exempt, since a name or « OK. » is often the same in both languages."""
-    src = {c.id: " ".join(c.text.split()).lower() for c in source}
+    3 words are exempt, since a name or « OK. » is often the same in both languages. A source line already in
+    `language` (Cue.lang, a film speaking several, D-0006) was kept as heard, not left untranslated. The one rule for
+    the gate, the file's tag (core/output/run) and Review."""
+    src = {c.id: " ".join(c.text.split()).lower() for c in source
+           if not (language and c.lang and c.lang.lower() == language.lower())}
     return [c.id for c in translated
             if len(c.text.split()) >= 3 and src.get(c.id) == " ".join(c.text.split()).lower()]
 

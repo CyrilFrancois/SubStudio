@@ -50,6 +50,52 @@ def test_a_cue_never_spans_a_silence_nor_outlasts_its_cap():
     assert sum(c.text.split().__len__() for c in cues[3:]) == 15   # every word kept, in order
 
 
+def test_a_second_language_counts_only_when_sure_on_several_windows():
+    from core.asr_result import spoken_languages
+    iron_sky = [("en", 0.95)] * 9 + [("de", 0.9)] * 5 + [("de", 0.4), ("cy", 0.8)]
+    assert spoken_languages(iron_sky, "de") == ["de", "en"]
+    one_word_of_french = [("en", 0.97)] * 14 + [("fr", 0.8)] + [("de", 0.3)]   # one sure window is not a language
+    assert spoken_languages(one_word_of_french, "en") == ["en"]
+    assert spoken_languages([("en", 0.9)] * 20 + [("fr", 0.9)] * 2, "en") == ["en"]   # 2 of 22: under 15 %
+    # Measured on Iron Sky 2026-12-24: its German windows are unsure (dialogue over music); found from either side.
+    real = [("de", .63), ("en", .93), ("en", .82), ("en", 1.0), ("de", .61), ("en", .97), ("de", .55), ("en", .99),
+            ("en", .99), ("en", .98), ("en", .87), ("en", .80), ("de", 1.0), ("en", .97), ("en", .99), ("en", .74)]
+    assert spoken_languages(real, "de") == ["de", "en"] and spoken_languages(real, "en") == ["en", "de"]
+
+
+def test_each_line_keeps_its_language_and_a_cue_never_mixes_two():
+    from core.asr_result import label_languages
+    segs = [AsrSegment(0.0, 2.0, "Where did you put the keys this morning?", -0.2, 0.01, 1.2,
+                       [AsrWord(0.0, 0.5, " Where", 0.9), AsrWord(0.6, 1.9, " morning", 0.9)]),  # no full stop
+            AsrSegment(2.2, 4.0, "Wo hast du heute Morgen die Schlüssel hingelegt?", -0.2, 0.01, 1.2,
+                       [AsrWord(2.2, 2.6, " Wo", 0.9), AsrWord(2.7, 3.9, " hingelegt", 0.9)]),
+            AsrSegment(4.1, 4.5, "Ja", -0.2, 0.01, 1.2, [AsrWord(4.1, 4.5, " Ja", 0.9)])]   # too short: as before
+    label_languages(segs, ["de", "en"])
+    assert [s.language for s in segs] == ["en", "de", "de"]
+    r = AsrResult("turbo", "de", 0.67, 10.0, [(0.0, 5.0)], segs, languages=["de", "en"])
+    assert [(c.text, c.lang) for c in r.to_cues()] == [("Where morning", "en"), ("Wo hingelegt Ja", "de")]
+    assert all(c.lang is None for c in _result([AsrWord(0.0, 0.4, " Hello.", 0.9)]).to_cues())  # one language
+
+
+def test_language_windows_are_30_s_of_speech_only_spread_over_the_film():
+    sr = 16000
+    audio = np.zeros(sr * 600, dtype=np.float32)
+    speech = [(10.0 + 40 * k, 30.0 + 40 * k) for k in range(14)]        # 14 spans of 20 s: 280 s of speech
+    for a, b in speech:
+        audio[int(a * sr):int(b * sr)] = 1.0                            # speech is 1.0, silence 0.0
+    seen = []
+
+    class Model:
+        def detect_language(self, chunk, language_detection_segments=1):
+            seen.append(chunk)
+            return "en", 0.9, []
+
+    t = VideoTranscriber()
+    t._get_model = lambda size: Model()
+    assert t.sample_languages(audio, speech) == [("en", 0.9)] * 9      # 280 s → 9 windows, fewer than 16: all
+    assert all(len(c) == 30 * sr and c.min() == 1.0 for c in seen)     # each straddles spans, never silence
+
+
 def test_vad_finds_no_speech_in_silence():
     assert speech_timeline(np.zeros(16000 * 3, dtype=np.float32)) == []
 

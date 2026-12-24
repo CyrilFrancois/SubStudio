@@ -76,7 +76,11 @@ def evaluate(cues: Sequence[Cue], speech: Sequence[Span], language: str, label: 
     if wanted is None:
         raise ValueError(f"not a language: {language!r}")
     tagged = normalize_language(label)
-    language_ok = x.language == wanted and tagged in (None, wanted)
+    # A transcript of a film that speaks several languages keeps each line as spoken (Cue.lang, D-0006): its text is
+    # any of those languages, the wanted one among them.
+    spoken = {normalize_language(c.lang) for c in cues if c.lang}
+    allowed = spoken if len(spoken) > 1 and wanted in spoken else {wanted}
+    language_ok = x.language in allowed and tagged in (None, wanted)
     if s.offset_ms is None:  # too few speech pauses to locate a shift (a short clip): not measured, not « 0 »
         offset_check = Check("offset_ms", None, t["max_offset_ms"], timing_from_audio,
                              "timing not checked: too little speech in this video to measure the sync")
@@ -112,7 +116,7 @@ def evaluate(cues: Sequence[Cue], speech: Sequence[Span], language: str, label: 
         gap = missing_ids([c.id for c in source], cues)
         checks.append(Check("id_set", len(gap), 0, not gap,
                             f"translation does not match its source: {len(gap)} lines missing or extra"))
-        left = untranslated(source, cues)
+        left = untranslated(source, cues, wanted)
         checks.append(Check("untranslated", len(left), t["max_untranslated_share"],
                             len(left) / len(cues) <= t["max_untranslated_share"],
                             f"{len(left)} lines left in the source language (cues "

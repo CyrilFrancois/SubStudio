@@ -30,7 +30,8 @@ logger = logging.getLogger("SubStudio.Artifacts")
 
 # Bump when a transcriber setting changes what Whisper writes (VAD, beam, segmentation, wrapping): old entries miss.
 # 2 (2026-12-23): cues break at a pause and at 7 s (core/asr_result); a v1 transcript could hold a 702 s cue.
-ASR_VERSION = 2
+# 3 (2026-12-24): a film speaking several languages is decoded per language and each cue carries its own (Cue.lang).
+ASR_VERSION = 3
 
 _FINGERPRINTS: Dict[Tuple[str, int, int], str] = {}
 _FP_LOCK = threading.Lock()

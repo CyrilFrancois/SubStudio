@@ -42,7 +42,7 @@ def write_run(run: VideoRun, job: Optional[JobHandle] = None) -> Optional[Output
     # Lines still in the source language: the gate's own rule, so the file, the gate and Review agree.
     sources = {c.language: run.source_of(c.language) for c in new}
     # Plus the cues the translator kept refusing, which may be too short for that rule (core/cells.produce_cell).
-    left = {lang: set(untranslated(src.cues, run.cells[lang].cues)) | set(run.cells[lang].left_in_source)
+    left = {lang: set(untranslated(src.cues, run.cells[lang].cues, lang)) | set(run.cells[lang].left_in_source)
             for lang, src in sources.items() if src}
     # The gate's refs are positions among the subtitles of the video the run judged: valid only while the file is
     # still that one. A retry rewrites the swapped file, where the first write already demoted them (and kept flags
