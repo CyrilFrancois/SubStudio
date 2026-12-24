@@ -103,8 +103,11 @@ switch ($Action) {
         if ($llama -and (Get-Process -Id $llama.OwningProcess).ProcessName -eq 'llama-server') {
             Stop-Process -Id $llama.OwningProcess -Force
         }
-        Start-Sleep -Seconds 2
-        if (Get-BackendPid) { throw "Port $Port still has a listener after stopping pid $backend" }
+        # The port frees a few seconds after the process is stopped (2026-12-24: still held after 2 s, so the next
+        # resume saw a dying backend, started none and failed): wait for it, up to 30 s.
+        $freeBy = (Get-Date).AddSeconds(30)
+        while ((Get-BackendPid) -and (Get-Date) -lt $freeBy) { Start-Sleep -Seconds 1 }
+        if (Get-BackendPid) { throw "Port $Port still has a listener 30 s after stopping pid $backend" }
         Write-Log ("paused and backend stopped: $($q.queued) queued, kept in $StateDir\jobs.sqlite3")
     }
 }
