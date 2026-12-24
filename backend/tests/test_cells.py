@@ -305,3 +305,14 @@ def test_a_transcription_uses_the_language_whisper_heard(tmp_path):
     assert cells["en"]["origin"] == "transcribed" and orch.translator.calls == ["de"]
     assert cells["de"]["origin_label"] == "transcribed, translated from en"
     assert (cells["en"]["origin"], cells["de"]["origin"], cells["de"]["from_language"]) == ("transcribed", "translated", "en")
+
+
+def test_the_pipeline_hands_a_recorded_gate_exception_to_the_gate(clip, monkeypatch):
+    # core/gate/exceptions: a person's decision for one video (Dune Part Two, 2026-12-24) reaches every gate call.
+    import core.pipeline as pipeline
+    monkeypatch.setattr(pipeline, "limits_for", lambda fp: {"min_speech_covered": 0.85})
+    seen = []
+    orch = orchestrator(Tag())
+    orch.gate = lambda *a, **k: seen.append(k.get("limits")) or PASS
+    process(orch, clip, ["en", "fr"])
+    assert seen and all(l == {"min_speech_covered": 0.85} for l in seen)

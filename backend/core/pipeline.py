@@ -18,6 +18,7 @@ from .cells import Cell, CellState, VideoRun
 from .context import get_context
 from .events import event_manager, setup_logging_bridge
 from .gate import detect_speech, evaluate, read_audio
+from .gate.exceptions import limits_for
 from .gate.speech import SAMPLE_RATE
 from .jobs import JobAborted, job_registry
 from .ladder import Ladder, LadderDeps
@@ -174,11 +175,21 @@ class PipelineOrchestrator:
                 artifacts().save_asr(key, cues, asr.language if sure else None, text_lang)
             return cues, text_lang
 
+        exception: Dict[str, Optional[dict]] = {}
+
+        def gate(*args, **kwargs):
+            # A person's recorded decision for this very video (core/gate/exceptions), looked up once per ladder.
+            if "limits" not in exception:
+                exception["limits"] = limits_for(lambda: audio_fingerprint(str(current_path(run))))
+            if exception["limits"]:
+                kwargs["limits"] = exception["limits"]
+            return self.gate(*args, **kwargs)
+
         return Ladder(run, LadderDeps(
             translator=self.translator, transcribe=transcribe,
             load_embedded=lambda i: self.processor.extract_embedded_subs(str(current_path(run)), i, job=job),
             downloads_enabled=self.downloads_enabled, count_existing=self.count_existing,
-            gate=self.gate, speech=lambda: _speech(str(current_path(run))),
+            gate=gate, speech=lambda: _speech(str(current_path(run))),
             preloaded=preloaded or {}, unlabelled=unlabelled, check_abort=job.raise_if_aborted,
             context=lambda cues: self._context(run.path, cues), artifacts=artifacts(),
             progress=lambda status, pct, msg: event_manager.emit(run.path, status, pct, f"{p} {msg}")))
