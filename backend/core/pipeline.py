@@ -25,7 +25,7 @@ from .output import current_path, subtitle_streams, verdict_record, write_run
 from .provenance import substudio_track_title
 from .scanner import VideoScanner
 from .subtitle_processor import SubtitleProcessor
-from .subtitles import TranslationContext
+from .subtitles import TranslationContext, detect_language
 from .transcriber import VideoTranscriber
 from .translators import make_translator
 
@@ -153,7 +153,7 @@ class PipelineOrchestrator:
                 event_manager.emit(run.path, "transcribing", 100, f"{p} Step 2/5: transcription reused")
                 if kept[1] and run.audio_tag is None:   # the cached language was stored only when Whisper was sure
                     run.audio_tag = kept[1]
-                return kept
+                return kept[0], kept[2]
             # Rung 4 can transcribe between two languages' translations: the translation model is freed first,
             # so Whisper and the LLM are never in RAM together (D-0001), whatever order the ladder takes.
             self.translator.unload()
@@ -164,10 +164,15 @@ class PipelineOrchestrator:
             sure = asr.language_probability >= OV_TAG_MIN_PROBABILITY
             if sure and run.audio_tag is None:
                 run.audio_tag = asr.language
-            result = asr.to_cues(), (asr.language if sure else None)
+            cues = asr.to_cues()
+            # The TEXT's language, for the translator: Whisper decodes in the language it detected, so its text is in
+            # that language even when the detection was too unsure to tag the audio (Iron Sky, English and German
+            # mixed, de at 67 %, 2026-12-24: no source language, every target refused). Text detection first, when it
+            # is clear; Whisper's decoding language last, never nothing.
+            text_lang = (asr.language if sure else None) or detect_language(cues) or asr.language
             if key:
-                artifacts().save_asr(key, *result)
-            return result
+                artifacts().save_asr(key, cues, asr.language if sure else None, text_lang)
+            return cues, text_lang
 
         return Ladder(run, LadderDeps(
             translator=self.translator, transcribe=transcribe,

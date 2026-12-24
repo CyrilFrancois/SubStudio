@@ -103,14 +103,17 @@ class ArtifactCache:
     def asr_key(fingerprint: str, model: str) -> str:
         return _key("asr", ASR_VERSION, fingerprint, model)
 
-    def load_asr(self, key: str) -> Optional[Tuple[List[Cue], Optional[str]]]:
+    def load_asr(self, key: str) -> Optional[Tuple[List[Cue], Optional[str], Optional[str]]]:
+        """(cues, the audio's language when Whisper was sure, the language the text is in)."""
         v = self.get("asr", key)
         if not v:
             return None
-        return [Cue(**c) for c in v["cues"]], v.get("language")
+        return [Cue(**c) for c in v["cues"]], v.get("language"), v.get("text_language") or v.get("language")
 
-    def save_asr(self, key: str, cues: List[Cue], language: Optional[str]) -> None:
-        self.put("asr", key, {"cues": [asdict(c) for c in cues], "language": language})
+    def save_asr(self, key: str, cues: List[Cue], language: Optional[str],
+                 text_language: Optional[str] = None) -> None:
+        self.put("asr", key, {"cues": [asdict(c) for c in cues], "language": language,
+                              "text_language": text_language})
 
     # ------------------------------------------------------------ translated lines
 

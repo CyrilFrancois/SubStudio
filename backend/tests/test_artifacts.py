@@ -115,6 +115,39 @@ def test_an_unwritable_cache_never_fails_the_work(tmp_path):
 
 # ---------------------------------------------------------------- the pipeline never transcribes the same audio twice
 
+def test_an_unsure_transcript_still_names_its_text_language(tmp_path):
+    # Iron Sky (2026-12-24): German detected at 67 % and too little clear text, so the translator got no source
+    # language and every target failed. Whisper decoded in German: the text is German, the audio stays untagged.
+    pytest.importorskip("fastapi")
+    import main
+    from core.gate import Verdict
+    from core.subtitles import Cue
+
+    class Asr:
+        language, language_probability = "de", 0.67
+
+        def to_cues(self):
+            return [Cue(id=1, start_ms=0, end_ms=900, text="Ja."), Cue(id=2, start_ms=1000, end_ms=1900, text="Nein.")]
+
+    class Recorder(Model):
+        def translate(self, batch, target, context):
+            langs.append(context.source_lang)
+            return super().translate(batch, target, context)
+
+    langs = []
+    orch = main.PipelineOrchestrator()
+    orch.translator = Recorder()
+    orch.transcriber.transcribe = lambda **kw: Asr()
+    orch.gate = lambda *a, **k: Verdict(True)
+    video = clip(tmp_path / "film.mkv")
+    asyncio.run(orch.execute_pipeline(main.VideoJob(name=video.name, path=str(video), out=["fr"], workflowMode="hybrid"),
+                                      main.GlobalOptions(), 0, 1))
+    assert langs and set(langs) == {"de"}
+    kept = artifacts().load_asr(artifacts().asr_key(audio_fingerprint(str(next(tmp_path.glob("film*.mkv")))),
+                                                    main.GlobalOptions().transcriptionEngine))
+    assert kept[1] is None and kept[2] == "de"      # not sure of the audio, sure of what the text is written in
+
+
 def test_a_rerun_reuses_the_transcription(tmp_path):
     pytest.importorskip("fastapi")
     import main

@@ -39,7 +39,7 @@ def work_dir_for(video_path: str) -> str:
 @dataclass
 class LadderDeps:
     translator: Translator
-    transcribe: Callable[[], Tuple[List[Cue], Optional[str]]]  # blocking: ASR → (cues, language Whisper is sure of)
+    transcribe: Callable[[], Tuple[List[Cue], Optional[str]]]  # blocking: ASR → (cues, the language the text is in)
     load_embedded: Callable[[int], List[Cue]]         # blocking: one embedded text track (index among subtitles)
     fetch: Callable[..., FetchResult] = fetch         # blocking: (video_path, languages, work_dir)
     downloads_enabled: bool = True
